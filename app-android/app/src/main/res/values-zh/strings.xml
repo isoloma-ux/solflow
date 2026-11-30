@@ -519,4 +519,5 @@
     <string name="trash_description">删除和恢复操作通过所选云端同步。归档不会自动过期。</string>
     <string name="project_actions">项目操作</string>
     <string name="whatsnew_body_111">• 新增中文、韩语、日语、德语、法语和西班牙语界面。\n• 语言搜索现在从第一个字母起即可匹配，不区分大小写。\n• 项目菜单更紧凑，项目选择器显示 AI 标记，移动端设置和“关于”页面分区更清晰。\n• 项目操作添加图标；删除以红色突出显示，并要求确认。</string>
+    <string name="whatsnew_body_120">• GigaAM v4 会在听写时识别俄语和英语，并在停止后插入完整文本。\n• 在设置的“听写”中下载 GigaAM v4。</string>
 </resources>

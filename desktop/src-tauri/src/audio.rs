@@ -20,10 +20,27 @@ pub const TARGET_RATE: usize = 16_000;
 enum Command {
     /// Имя микрофона из настроек; None — системный по умолчанию.
     Start(Option<String>, Sender<Result<()>>),
-    Stop(Sender<Vec<f32>>),
+    Stop(Sender<CapturedAudio>),
+    #[cfg(feature = "gigaam-v4")]
+    ReadSince(usize, Sender<CapturedAudio>),
     /// Открыть поток заранее (или переоткрыть под другой микрофон), чтобы
     /// следующий Start был мгновенным. Ничего не ждёт.
     Prepare(Option<String>),
+}
+
+pub struct CapturedAudio {
+    pub samples: Vec<f32>,
+    pub rate: usize,
+}
+
+impl CapturedAudio {
+    pub fn to_16k(&self) -> Vec<f32> {
+        resample(&self.samples, self.rate, TARGET_RATE)
+    }
+
+    fn empty() -> Self {
+        Self { samples: Vec::new(), rate: TARGET_RATE }
+    }
 }
 
 /// Микрофоны, которые видит система, — для списка в настройках.
@@ -74,11 +91,19 @@ impl Recorder {
         reply_rx.recv().map_err(|_| anyhow!("аудиопоток не ответил"))?
     }
 
-    /// Останавливает запись и отдаёт 16 кГц моно.
-    pub fn stop(&self) -> Result<Vec<f32>> {
+    /// Останавливает запись и отдаёт моно на частоте микрофона.
+    pub fn stop(&self) -> Result<CapturedAudio> {
         let (reply_tx, reply_rx) = channel();
         self.tx
             .send(Command::Stop(reply_tx))
+            .map_err(|_| anyhow!("аудиопоток недоступен"))?;
+        reply_rx.recv().map_err(|_| anyhow!("аудиопоток не ответил"))
+    }
+
+    #[cfg(feature = "gigaam-v4")]
+    pub fn read_since(&self, from: usize) -> Result<CapturedAudio> {
+        let (reply_tx, reply_rx) = channel();
+        self.tx.send(Command::ReadSince(from, reply_tx))
             .map_err(|_| anyhow!("аудиопоток недоступен"))?;
         reply_rx.recv().map_err(|_| anyhow!("аудиопоток не ответил"))
     }
@@ -158,14 +183,26 @@ fn audio_thread(rx: Receiver<Command>, level: Arc<AtomicU32>) {
                             .lock()
                             .map(|mut b| std::mem::take(&mut *b))
                             .unwrap_or_default();
-                        resample(&raw, a.sample_rate, TARGET_RATE)
+                        CapturedAudio { samples: raw, rate: a.sample_rate }
                     }
-                    _ => Vec::new(),
+                    _ => CapturedAudio::empty(),
                 };
                 let _ = reply.send(pcm);
                 if active.as_ref().map(|a| a.broken.load(Ordering::Relaxed)) == Some(true) {
                     active = None;
                 }
+            }
+            #[cfg(feature = "gigaam-v4")]
+            Command::ReadSince(from, reply) => {
+                let clip = active.as_ref().filter(|a| a.recording).map(|a| {
+                    let samples = a.buf.lock().map(|b| {
+                        let start = from.min(b.len());
+                        let end = start.saturating_add(a.sample_rate).min(b.len());
+                        b[start..end].to_vec()
+                    }).unwrap_or_default();
+                    CapturedAudio { samples, rate: a.sample_rate }
+                }).unwrap_or_else(CapturedAudio::empty);
+                let _ = reply.send(clip);
             }
             Command::Prepare(device) => {
                 let fresh = match &active {

@@ -13,6 +13,8 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      SOLFLOW_GIGAAM_V4_SHERPA: ${{ github.workspace }}/desktop/src-tauri/sherpa-v4
     defaults:
       run:
         working-directory: desktop/src-tauri
@@ -36,8 +38,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             desktop/src-tauri/target
-          key: win-release-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
-          restore-keys: win-release-
+          key: win-v4-release-${{ hashFiles('desktop/src-tauri/Cargo.lock', 'scripts/prepare-gigaam-v4.py') }}
 
       - name: Vulkan SDK
         shell: pwsh
@@ -49,16 +50,8 @@ jobs:
           "VULKAN_SDK=C:\\VulkanSDK" | Out-File -FilePath $env:GITHUB_ENV -Append
           "C:\\VulkanSDK\\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append
 
-      - name: sherpa-onnx
-        shell: bash
-        run: |
-          url=https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA}/sherpa-onnx-v${SHERPA}-win-x64-shared-MD-Release-no-tts-lib.tar.bz2
-          curl -sL -o sherpa.tar.bz2 "$url"
-          mkdir -p sherpa/win
-          tar -xjf sherpa.tar.bz2 --strip-components=1 -C sherpa/win
-          rm sherpa.tar.bz2
-        env:
-          SHERPA: 1.13.6
+      - name: Build pinned Sherpa for GigaAM v4 and speaker diarization
+        run: python ../../scripts/prepare-gigaam-v4.py --platform windows
 
       # Библиотека саммери: llama.cpp со своим ggml одной DLL за узким
       # шимом. Версия закреплена коммитом — сборка должна повторяться.
@@ -90,16 +83,22 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
           rm -rf target/release/bundle/nsis
-          cargo test --locked --no-default-features --lib -- --test-threads=1
-          cargo build --release --locked --features gpu
+          cargo build --release --locked --features gpu,gigaam-v4
+          PATH="$PWD/sherpa-v4/lib:$PWD/llama/lib:$PWD/target/release:$PATH" \
+            cargo test --release --locked --features gpu,gigaam-v4 --lib -- --test-threads=1
           cp target/release/*.dll .
-          cp sherpa/win/lib/*.dll .
+          cp sherpa-v4/lib/*.dll .
           # Свежая DLL саммери — ПОСЛЕ target: в кэшированном target/release
           # лежит её прошлогодняя копия от упаковки, и она перетирала новую
           # (проверено md5 установщиков 0.5.1 и 0.5.2 — байт в байт).
           cp llama/lib/solflow_llama.dll .
           ls -la solflow_llama.dll
-          tauri build --config tauri.gpu.conf.json --bundles nsis -- --features gpu
+          tauri build --config tauri.gpu.conf.json --bundles nsis -- --locked --features gpu,gigaam-v4
+
+      - name: Upgrade from Sol Flow 1.1.1 on a clean Windows runner
+        shell: pwsh
+        timeout-minutes: 12
+        run: '& ../../scripts/check-windows-upgrade.ps1'
 
       - name: Проверка загрузчика и установки компонентов Windows
         shell: pwsh
@@ -118,14 +117,15 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: SolFlow-Windows-test-${{ github.run_number }}
+          name: SolFlow-Windows-test-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
             desktop/src-tauri/target/release/bundle/nsis/*.exe
             desktop/src-tauri/target/release/bundle/nsis/*.sig
+            desktop/src-tauri/target/release/bundle/nsis/windows-upgrade.json
           if-no-files-found: error
 
       - name: Публикуем
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -158,15 +158,19 @@ jobs:
           cat latest.json
 
           gh release view "$tag" >/dev/null 2>&1 \
-            || gh release create "$tag" --draft --title "Sol Flow $tag" --notes-file notes.md
+            || gh release create "$tag" --draft --title "Sol Flow $tag" --notes-file notes.md \
+            || gh release view "$tag" >/dev/null
           gh release upload "$tag" "$out" "$out.sig" latest.json --clobber
           # Keep the release a draft until all platforms and updater signatures are verified.
 
-  # Mac-версия. Идёт после Windows, потому что дописывает свою платформу в
-  # уже созданный манифест обновления.
+  # Mac ждёт Windows, чтобы безопасно дополнить общий манифест, и при
+  # сбое Windows может подготовить собственное обновление.
   macos:
     needs: windows
-    runs-on: macos-14
+    if: ${{ !cancelled() }}
+    runs-on: macos-15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
     defaults:
       run:
         working-directory: desktop/src-tauri
@@ -193,18 +197,8 @@ jobs:
           key: mac-release-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
           restore-keys: mac-release-
 
-      # Разделение говорящих: статические библиотеки k2-fsa. Свои такие же
-      # собирались руками — в репозиторий они не влезают.
-      - name: sherpa-onnx
-        run: |
-          url=https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA}/sherpa-onnx-v${SHERPA}-osx-arm64-static-lib.tar.bz2
-          curl -sL -o sherpa.tar.bz2 "$url"
-          mkdir -p sherpa
-          tar -xjf sherpa.tar.bz2 --strip-components=1 -C sherpa
-          rm sherpa.tar.bz2
-          ls sherpa/lib | head
-        env:
-          SHERPA: 1.13.6
+      - name: Build Sherpa for GigaAM v4 and speaker diarization
+        run: python3 ../../scripts/prepare-gigaam-v4.py --platform macos
 
       - name: Build MCP sidecar
         shell: bash
@@ -254,10 +248,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
           APPLE_SIGNING_IDENTITY: "Sol Flow Signing"
+          SOLFLOW_GIGAAM_V4_SHERPA: ${{ github.workspace }}/desktop/src-tauri/sherpa-v4
         run: |
           rm -rf target/release/bundle/macos
-          cargo test --locked --no-default-features --lib -- --test-threads=1
-          tauri build --bundles app --config tauri.mac-release.conf.json
+          cargo test --locked --features gigaam-v4 --lib -- --test-threads=1
+          tauri build --features gigaam-v4 --bundles app --config tauri.mac-release.conf.json
           # Проверяем, что подпись «на месте» действительно легла: без неё
           # система объявляет скачанный бандл повреждённым (проверено).
           codesign --verify --verbose=1 "target/release/bundle/macos/Sol Flow.app"
@@ -287,7 +282,7 @@ jobs:
       # Приложение кладётся в архив с именем без пробелов, а в манифест
       # дописывается вторая платформа — к той, что уже положила Windows.
       - name: Публикуем
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -302,7 +297,15 @@ jobs:
           ditto -c -k --keepParent "target/release/bundle/macos/Sol Flow.app" \
             "SolFlow_${version}_macOS.zip"
 
-          gh release download "$tag" -p latest.json --clobber
+          gh release view "$tag" >/dev/null 2>&1 \
+            || gh release create "$tag" --draft --title "Sol Flow $tag" --generate-notes \
+            || gh release view "$tag" >/dev/null
+          if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq latest.json; then
+            gh release download "$tag" -p latest.json --clobber
+          else
+            jq -n --arg version "$version" \
+              '{version: $version, notes: "Обновление Sol Flow", platforms: {}}' > latest.json
+          fi
           jq \
             --arg signature "$(cat "$out.sig")" \
             --arg url "https://github.com/isoloma-ux/solflow/releases/download/$tag/$out" \

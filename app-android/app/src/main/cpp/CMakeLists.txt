@@ -41,3 +41,16 @@ target_link_libraries(handyvoice
         android
         log
 )
+
+if(SOLFLOW_GIGAAM_V4)
+    set(SOLFLOW_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../..")
+    set(SHERPA_LIBS "${SOLFLOW_GIGAAM_V4_SHERPA}/${ANDROID_ABI}")
+    add_library(handyvoice_gigaam_v4 SHARED gigaam_v4_jni.cpp "${SOLFLOW_ROOT}/native/gigaam_v4.cpp")
+    target_include_directories(handyvoice_gigaam_v4 PRIVATE
+        "${SOLFLOW_ROOT}/native"
+        "${SOLFLOW_GIGAAM_V4_SHERPA}/include/sherpa-onnx/c-api"
+    )
+    # Gradle packages the staged libraries; CMake only links against them.
+    target_link_directories(handyvoice_gigaam_v4 PRIVATE "${SHERPA_LIBS}")
+    target_link_libraries(handyvoice_gigaam_v4 PRIVATE -lsherpa-onnx-c-api)
+endif()

@@ -38,9 +38,9 @@ Sol Flow живет на трех платформах: Android (`app-android/`)
   (MainActivity) + строка `whatsnew_body_XYZ`; десктоп — блок
   `data-whatsnew-version` в index.html + переводы в i18n.js.
 - Android: текст в `whatsnew_body` (values/ и values-en/), показ по
-  versionCode в prefs. Десктоп: разметка в `ui/index.html`, показ по
-  ключу `версия + WHATSNEW_REV` в localStorage — суффикс поднимается,
-  если текст поменялся внутри той же версии.
+  versionCode в prefs. На десктопе разметка в `ui/index.html`, последняя
+  показанная версия хранится в `last-seen-release` в папке данных Sol Flow.
+  При скрытом автозапуске показ ждёт открытия основного окна.
 
 ## Языки
 

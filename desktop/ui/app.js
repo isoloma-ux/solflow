@@ -84,7 +84,11 @@ function render(state) {
   el("iconStop").hidden = !recording;
   el("pulse").classList.toggle("on", recording);
   el("wave").hidden = !recording;
-  if (!recording) levels.fill(0);
+  if (!recording) {
+    levels.fill(0);
+    el("gigaamPartial").hidden = true;
+    el("gigaamPartial").textContent = "";
+  }
 
   setPerm("permAccessibility", state.accessibility);
 
@@ -119,6 +123,66 @@ listen("solflow-result", (e) => {
   el("result").hidden = false;
   el("copy").hidden = !text;
 });
+listen("solflow-gigaam-partial", (e) => {
+  if (phase !== "recording") return;
+  const partial = el("gigaamPartial");
+  partial.textContent = e.payload;
+  partial.hidden = !e.payload;
+});
+
+const GIGAAM_V4_NAME = "GigaAM v4";
+let gigaamV4 = null;
+let gigaamV4Busy = false;
+let gigaamV4Progress = null;
+let gigaamV4Error = "";
+
+function renderGigaamV4(state) {
+  gigaamV4 = state;
+  el("gigaamV4Row").hidden = !state;
+  if (!state) return;
+  el("gigaamV4Status").textContent = gigaamV4Error || (gigaamV4Progress !== null
+    ? `${gigaamV4Progress}%`
+    : state.installed
+      ? t(state.enabled ? "Включено" : "Выключено")
+      : sizeLabel(state.bytes));
+  el("gigaamV4Action").disabled = gigaamV4Busy;
+  el("gigaamV4Action").textContent = t(state.installed
+    ? (state.enabled ? "Выключить" : "Включить")
+    : "Скачать");
+  renderModels();
+  renderModelPick();
+}
+
+listen("solflow-gigaam-download", ({ payload }) => {
+  if (gigaamV4Progress === null) return;
+  gigaamV4Progress = payload;
+  el("gigaamV4Status").textContent = `${payload}%`;
+  const bar = el("modelPilot").querySelector(".model-progress > div");
+  if (bar) bar.style.width = `${payload}%`;
+});
+
+async function changeGigaamV4(enabled = !gigaamV4?.enabled) {
+  if (!gigaamV4 || gigaamV4Busy) return;
+  gigaamV4Busy = true;
+  gigaamV4Error = "";
+  if (!gigaamV4.installed) gigaamV4Progress = 0;
+  renderGigaamV4(gigaamV4);
+  try {
+    if (!gigaamV4.installed) {
+      await invoke("gigaam_v4_download");
+      gigaamV4 = await invoke("gigaam_v4_status");
+    } else {
+      gigaamV4 = await invoke("gigaam_v4_enable", { enabled });
+    }
+  } catch (error) {
+    gigaamV4Error = t("Не вышло: {0}", String(error));
+  } finally {
+    gigaamV4Progress = null;
+    gigaamV4Busy = false;
+    renderGigaamV4(gigaamV4);
+  }
+}
+el("gigaamV4Action").addEventListener("click", () => changeGigaamV4());
 listen("solflow-history", () => {
   if (page === "history") refreshHistory();
   el("historyHint").textContent = HISTORY_HINT;
@@ -294,24 +358,45 @@ function pickTop(shown) {
   return { top, labels };
 }
 
+function gigaamV4Model() {
+  if (!gigaamV4) return null;
+  return {
+    id: "gigaam-v4-streaming",
+    liveDictation: true,
+    name: GIGAAM_V4_NAME,
+    description: t("Русский и английский во время записи."),
+    note: gigaamV4Error,
+    languages: [languageName("ru"), languageName("en")].join(", "),
+    language_codes: ["ru", "en"],
+    size_bytes: gigaamV4.bytes,
+    downloaded: gigaamV4.installed,
+    active: gigaamV4.enabled,
+    streaming: true,
+    translate: false,
+    progress: gigaamV4Progress,
+  };
+}
+
+function matchesModelFilters(m, needle) {
+  return (!needle || [m.name, m.description, m.languages].some(text => text.toLowerCase().includes(needle)))
+    && (!languageFilter || m.language_codes.includes(languageFilter))
+    && (!onlyDownloaded || m.downloaded)
+    && (!onlyStreaming || m.streaming)
+    && (!onlyTranslate || m.translate);
+}
+
 function renderModels() {
   const needle = el("modelSearch").value.trim().toLowerCase();
   const list = el("modelList");
   list.textContent = "";
 
-  let shown = modelRows.filter((m) => {
-    if (
-      needle &&
-      !m.name.toLowerCase().includes(needle) &&
-      !m.description.toLowerCase().includes(needle) &&
-      !m.languages.toLowerCase().includes(needle)
-    ) return false;
-    if (languageFilter && !m.language_codes.includes(languageFilter)) return false;
-    if (onlyDownloaded && !m.downloaded) return false;
-    if (onlyStreaming && !m.streaming) return false;
-    if (onlyTranslate && !m.translate) return false;
-    return true;
-  });
+  const liveModel = gigaamV4Model();
+  const liveBox = el("modelPilot");
+  liveBox.replaceChildren();
+  if (liveModel && matchesModelFilters(liveModel, needle)) {
+    liveBox.appendChild(modelRow(liveModel, t("Диктовка")));
+  }
+  let shown = modelRows.filter(m => matchesModelFilters(m, needle));
 
   // Когда выбран конкретный язык, одноязычные модели идут первыми:
   // обученные на одном языке точнее многоязычных на нём, хотя их общий
@@ -393,12 +478,20 @@ function modelRow(m, label) {
 
   const button = document.createElement("button");
   button.className = "pill-inset compact";
+  if (m.liveDictation) {
+    button.textContent = t(m.active ? "Активна" : m.downloaded ? "Включить" : "Скачать");
+    button.classList.toggle("active-mark", m.active);
+    button.disabled = gigaamV4Busy || m.active;
+    button.onclick = () => changeGigaamV4(true);
+    row.appendChild(button);
+    return row;
+  }
   if (m.progress !== null && m.progress !== undefined) {
     button.textContent = t("Отмена");
     button.onclick = () => invoke("cancel_model", { filename: m.filename });
   } else if (m.active) {
-    button.textContent = t("Активна");
-    button.classList.add("active-mark");
+    button.textContent = t(gigaamV4?.enabled ? "Обычная модель" : "Активна");
+    button.classList.toggle("active-mark", !gigaamV4?.enabled);
     button.disabled = true;
   } else if (m.downloaded) {
     button.textContent = t("Выбрать");
@@ -453,8 +546,10 @@ el("showAll").addEventListener("click", () => {
 
 /** Список скачанных моделей внизу сайдбара: сменить одним нажатием. */
 function renderModelPick() {
-  const downloaded = modelRows.filter((m) => m.downloaded);
-  const active = modelRows.find((m) => m.active);
+  const liveModel = gigaamV4Model();
+  const downloaded = modelRows.filter(m => m.downloaded);
+  if (liveModel?.downloaded) downloaded.unshift(liveModel);
+  const active = liveModel?.active ? liveModel : modelRows.find(m => m.active);
   el("modelPickName").textContent = active ? active.name : t("Модель не выбрана");
   el("modelPick").disabled = downloaded.length === 0;
 
@@ -469,7 +564,7 @@ function renderModelPick() {
   }
   for (const m of downloaded) {
     const row = document.createElement("button");
-    row.className = "lang-row" + (m.active ? " chosen" : "");
+    row.className = "lang-row" + (m.id === active?.id ? " chosen" : "");
     const dot = document.createElement("span");
     dot.className = "bullet";
     const name = document.createElement("span");
@@ -479,9 +574,15 @@ function renderModelPick() {
     size.className = "lang-count";
     size.textContent = sizeLabel(m.size_bytes);
     row.append(dot, name, size);
-    row.onclick = () => {
+    row.onclick = async () => {
       menu.hidden = true;
-      if (!m.active) invoke("set_active_model", { filename: m.filename });
+      if (m.id === active?.id || gigaamV4Busy) return;
+      if (m.liveDictation) {
+        await changeGigaamV4(true);
+      } else {
+        if (!m.active) await invoke("set_active_model", { filename: m.filename });
+        if (gigaamV4?.enabled) await changeGigaamV4(false);
+      }
     };
     menu.appendChild(row);
   }
@@ -3929,7 +4030,11 @@ function showIntro() {
 function closeIntro() {
   el("intro").close();
   el("guideFrame").src = 'about:blank';
-  try { localStorage.setItem("introSeen", "1"); } catch (_) {}
+  if (startupIntroShown) {
+    invoke("complete_startup_intro")
+      .then(() => { startupIntroShown = false; })
+      .catch((error) => console.warn("Startup intro:", error));
+  }
 }
 el("introClose").addEventListener("click", closeIntro);
 el("intro").addEventListener("cancel", event => { event.preventDefault(); closeIntro(); });
@@ -3937,10 +4042,14 @@ el("showIntro").addEventListener("click", showIntro);
 
 // --- что нового ------------------------------------------------------------
 
-// Показывается один раз после смены версии. На первом запуске хватает
-// вводного экрана, поэтому окно молча помечает версию как увиденную.
-// Суффикс поднимают, когда текст обновился внутри той же версии.
-const WHATSNEW_REV = "-5";
+// Одна проверка за раз, даже если окно стало видимым во время первого запроса.
+let startupNoticeChecked = false;
+let startupNoticeCheck = Promise.resolve();
+let startupIntroShown = false;
+
+function scheduleStartupNotice() {
+  startupNoticeCheck = startupNoticeCheck.then(maybeShowStartupNotice);
+}
 
 /** «1.2.3» новее «1.2.2»? Пустая или кривая строка считается древней. */
 function versionNewer(a, b) {
@@ -3952,26 +4061,34 @@ function versionNewer(a, b) {
   return false;
 }
 
-function maybeShowWhatsNew(version) {
-  const seen = version + WHATSNEW_REV;
-  let previous = "";
+async function maybeShowStartupNotice() {
+  if (!appVersion || startupNoticeChecked) return;
+  let legacyIntroSeen = false;
+  let legacyMarker = "";
   try {
-    const stored = localStorage.getItem("whatsnewSeen") || "";
-    if (stored === seen) return;
-    // Что человек видел в прошлый раз — чтобы показать и пропущенные
-    // версии, если он перепрыгнул через релиз.
-    previous = stored.split("-")[0];
-    localStorage.setItem("whatsnewSeen", seen);
-    if (!localStorage.getItem("introSeen")) return;
-  } catch (e) {
-    return; // Хранилище недоступно — не настаиваем.
+    legacyIntroSeen = localStorage.getItem("introSeen") === "1";
+    legacyMarker = localStorage.getItem("whatsnewSeen") || "";
+  } catch (_) {} // Старое хранилище нужно только для переноса отметки.
+
+  try {
+    const notice = await invoke("check_startup_notice", { legacyIntroSeen, legacyMarker });
+    if (!notice || notice.kind === "hidden") return;
+    startupNoticeChecked = true;
+    if (notice.kind === "intro") {
+      startupIntroShown = true;
+      if (!el("intro").open) showIntro();
+    } else if (notice.kind === "whats_new") {
+      const previous = notice.previous_version;
+      for (const block of document.querySelectorAll("[data-whatsnew-version]")) {
+        const version = block.dataset.whatsnewVersion;
+        block.hidden = previous !== "" && version !== appVersion && !versionNewer(version, previous);
+      }
+      el("whatsnewTitle").textContent = t("Что нового в {0}", appVersion);
+      el("whatsnew").hidden = false;
+    }
+  } catch (error) {
+    console.warn("Startup notice:", error);
   }
-  for (const block of document.querySelectorAll("[data-whatsnew-version]")) {
-    const v = block.dataset.whatsnewVersion;
-    block.hidden = previous !== "" && v !== version && !versionNewer(v, previous);
-  }
-  el("whatsnewTitle").textContent = t("Что нового в {0}", version);
-  el("whatsnew").hidden = false;
 }
 
 el("whatsnewOk").addEventListener("click", () => {
@@ -4132,14 +4249,19 @@ const languageReady = invoke("set_ui_language", { language: UI_LANG }).catch(() 
 stateListenerReady.then(() => invoke("ui_state")).catch(error => {
   el("status").textContent = el("sidebarStatus").textContent = String(error);
 });
+const startupFocusReady = listen("tauri://focus", scheduleStartupNotice, {
+  target: { kind: "Window", label: "main" },
+}).catch(() => {});
+document.addEventListener("visibilitychange", scheduleStartupNotice);
 invoke("app_version").then((version) => {
   appVersion = version;
   el("appVersion").textContent = version;
   showVersionInFoot();
-  maybeShowWhatsNew(version);
+  startupFocusReady.then(scheduleStartupNotice);
 });
 languageReady.then(() => {
   refreshModels();
+  invoke("gigaam_v4_status").then(renderGigaamV4).catch(() => {});
   invoke("list_languages").then((rows) => {
     languageRows = rows.map(row => ({...row, searchName: row.name, name: localizedLanguageName(row.code, row.name)}));
     renderFilters();
@@ -4159,13 +4281,6 @@ invoke("get_settings")
 invoke("check_update").then((info) => {
   el("appVersion").textContent = info.current;
 }).catch(() => {});
-
-// Первый запуск — показываем вводный экран.
-try {
-  if (!localStorage.getItem("introSeen")) showIntro();
-} catch (e) {
-  // Хранилище недоступно: молча пропускаем, чтобы не мешать работе.
-}
 
 drawWave();
 

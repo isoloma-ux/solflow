@@ -71,7 +71,7 @@ jobs:
           cargo test --locked --no-default-features --lib -- --test-threads=1
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-15
     defaults:
       run:
         working-directory: desktop/src-tauri
@@ -118,6 +118,8 @@ jobs:
   installer:
     runs-on: windows-latest
     needs: windows
+    env:
+      SOLFLOW_GIGAAM_V4_SHERPA: ${{ github.workspace }}/desktop/src-tauri/sherpa-v4
     defaults:
       run:
         working-directory: desktop/src-tauri
@@ -141,8 +143,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             desktop/src-tauri/target
-          key: win-release-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
-          restore-keys: win-release-
+          key: win-v4-release-${{ hashFiles('desktop/src-tauri/Cargo.lock', 'scripts/prepare-gigaam-v4.py') }}
 
       # ggml-vulkan просит у CMake сам Vulkan и компилятор шейдеров glslc —
       # ни того, ни другого на стоковом раннере нет. Ставим официальный SDK
@@ -157,20 +158,8 @@ jobs:
           "VULKAN_SDK=C:\\VulkanSDK" | Out-File -FilePath $env:GITHUB_ENV -Append
           "C:\\VulkanSDK\\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append
 
-      # Разделение говорящих: готовая сборка k2-fsa (импортные библиотеки и
-      # DLL). Статические у них собраны под другую разновидность рантайма и
-      # с Rust не сходятся, а DLL мы и так возим.
-      - name: sherpa-onnx
-        shell: bash
-        run: |
-          url=https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA}/sherpa-onnx-v${SHERPA}-win-x64-shared-MD-Release-no-tts-lib.tar.bz2
-          curl -sL -o sherpa.tar.bz2 "$url"
-          mkdir -p sherpa/win
-          tar -xjf sherpa.tar.bz2 --strip-components=1 -C sherpa/win
-          rm sherpa.tar.bz2
-          ls -la sherpa/win/lib
-        env:
-          SHERPA: 1.13.6
+      - name: Build pinned Sherpa for GigaAM v4 and speaker diarization
+        run: python ../../scripts/prepare-gigaam-v4.py --platform windows
 
       # Библиотека саммери: llama.cpp со своим ggml одной DLL за узким
       # шимом. Версия закреплена коммитом — сборка должна повторяться.
@@ -212,16 +201,24 @@ jobs:
           # Прошлые сборки лежат в кеше вместе со своими установщиками —
           # чистим, иначе в артефакт уезжает и старая версия.
           rm -rf target/release/bundle/nsis
-          cargo build --release --locked --features gpu
+          cargo build --release --locked --features gpu,gigaam-v4
+          PATH="$PWD/sherpa-v4/lib:$PWD/llama/lib:$PWD/target/release:$PATH" \
+            cargo test --release --locked --features gpu,gigaam-v4 --lib -- --test-threads=1
           cp target/release/*.dll .
-          cp sherpa/win/lib/*.dll .
+          # The installed Sherpa and ONNX Runtime DLLs must match the headers and import libraries used above.
+          cp sherpa-v4/lib/*.dll .
           # Свежая DLL саммери — ПОСЛЕ target: в кэшированном target/release
           # лежит её прошлогодняя копия от упаковки, и она перетирала новую
           # (проверено md5 установщиков 0.5.1 и 0.5.2 — байт в байт).
           cp llama/lib/solflow_llama.dll .
           ls -la solflow_llama.dll
           ls -la *.dll
-          tauri build --config tauri.gpu.conf.json --bundles nsis -- --features gpu
+          tauri build --config tauri.gpu.conf.json --bundles nsis -- --locked --features gpu,gigaam-v4
+
+      - name: Upgrade from Sol Flow 1.1.1 on a clean Windows runner
+        shell: pwsh
+        timeout-minutes: 12
+        run: '& ../../scripts/check-windows-upgrade.ps1'
 
       - name: Verify Windows payload and record checksums
         shell: pwsh
@@ -239,10 +236,11 @@ jobs:
       # версиями бывает несколько, и путать их не хочется.
       - uses: actions/upload-artifact@v4
         with:
-          name: SolFlow-Windows-${{ github.run_number }}
+          name: SolFlow-Windows-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
             desktop/src-tauri/target/release/bundle/nsis/*.exe
             desktop/src-tauri/target/release/bundle/nsis/*.sig
             desktop/src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
             desktop/src-tauri/target/release/bundle/nsis/build-info.json
+            desktop/src-tauri/target/release/bundle/nsis/windows-upgrade.json
           if-no-files-found: error

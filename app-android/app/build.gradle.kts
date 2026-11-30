@@ -2,22 +2,62 @@ plugins {
     id("com.android.application")
 }
 
+val gigaAmV4 = providers.gradleProperty("solflowGigaAmV4").orNull == "true"
+val gigaAmV4Pilot = providers.gradleProperty("solflowGigaAmV4Pilot").orNull == "true"
+require(!gigaAmV4Pilot || gigaAmV4) { "The GigaAM v4 pilot requires -PsolflowGigaAmV4=true" }
+val gigaAmV4Sherpa = if (gigaAmV4) {
+    val stage = file(providers.gradleProperty("solflowGigaAmV4Sherpa").orNull
+        ?: error("Set -PsolflowGigaAmV4Sherpa to the staged Android build of sherpa-onnx PR #4329"))
+    val libs = stage.resolve("arm64-v8a")
+    require(listOf("libsherpa-onnx-c-api.so", "libsherpa-onnx-jni.so", "libonnxruntime.so")
+        .all { libs.resolve(it).isFile }) { "The staged Android Sherpa build is incomplete: $libs" }
+    require(stage.resolve("include/sherpa-onnx/c-api/c-api.h").isFile) {
+        "Expected the C API header matching the staged Sherpa libraries"
+    }
+    require(libs.resolve("libsherpa-onnx-c-api.so").readBytes().toString(Charsets.ISO_8859_1)
+        .contains("GigaAM-v4 online supports the CPU provider and greedy_search")) {
+        "The staged Sherpa C API must contain the GigaAM v4 streaming recognizer from PR #4329"
+    }
+    require(rootProject.file("../models/gigaam-v4-streaming.json").isFile) {
+        "The GigaAM v4 streaming model manifest is missing"
+    }
+    stage
+} else null
+
+val gigaAmV4Assets = layout.buildDirectory.dir("generated/solflow-gigaam-v4-assets")
+if (gigaAmV4) {
+    val copyManifest = tasks.register<Sync>("prepareGigaAmV4Assets") {
+        from(rootProject.file("../models/gigaam-v4-streaming.json"))
+        into(gigaAmV4Assets)
+    }
+    tasks.configureEach {
+        if (name == "preBuild") dependsOn(copyManifest)
+    }
+}
+
 android {
     namespace = "com.handy.voice"
     sourceSets.getByName("main").assets.srcDir("../../desktop/ui/map")
     sourceSets.getByName("main").assets.srcDir("../../desktop/ui/guide")
+    if (gigaAmV4Sherpa != null) {
+        sourceSets.getByName("main").assets.srcDir(gigaAmV4Assets.get().asFile)
+        sourceSets.getByName("main").jniLibs.setSrcDirs(listOf(gigaAmV4Sherpa))
+    }
     compileSdk = 36
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "com.handy.voice"
+        applicationId = if (gigaAmV4Pilot) "com.handy.voice.gigaamtest" else "com.handy.voice"
+        manifestPlaceholders["solFlowAppLabel"] = if (gigaAmV4Pilot) "Sol Flow Test" else "@string/app_name"
         minSdk = 26
         targetSdk = 36
         // Версия общая для всех систем: релиз один на троих, и проверка
         // обновлений сравнивает номер с тегом. Раньше телефон жил своей
         // нумерацией (2.2) и потому считал 0.2.x старее себя.
-        versionCode = 49
-        versionName = "1.1.1"
+        versionCode = 50
+        versionName = "1.2.0"
+        buildConfigField("boolean", "GIGAAM_V4_STREAMING", gigaAmV4.toString())
+        buildConfigField("boolean", "GIGAAM_V4_PILOT", gigaAmV4Pilot.toString())
 
         ndk {
             // Только arm64: 32-битных телефонов, которым нужна была бы armeabi-v7a,
@@ -31,6 +71,10 @@ android {
                     "-DANDROID_STL=c++_shared",
                     "-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16",
                 )
+                arguments += "-DSOLFLOW_GIGAAM_V4=${if (gigaAmV4) "ON" else "OFF"}"
+                if (gigaAmV4Sherpa != null) {
+                    arguments += "-DSOLFLOW_GIGAAM_V4_SHERPA=${gigaAmV4Sherpa.absolutePath}"
+                }
             }
         }
 
@@ -61,7 +105,7 @@ android {
     // держать в репозитории. Без них собирается отладочная подпись, и
     // сборка на чужой машине не ломается.
     val keystorePath = System.getenv("ANDROID_KEYSTORE_FILE")
-    if (keystorePath != null && file(keystorePath).exists()) {
+    if (!gigaAmV4Pilot && keystorePath != null && file(keystorePath).exists()) {
         signingConfigs.create("release") {
             storeFile = file(keystorePath)
             storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")

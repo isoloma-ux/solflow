@@ -44,6 +44,7 @@ pub fn t(app: &tauri::AppHandle, text: &str) -> String {
 
 /// Строки, которые человек видит из Rust.
 const EN: &[(&str, &str)] = &[
+    ("GigaAM v4 недоступна. Использую обычную модель…", "GigaAM v4 is unavailable. Using the regular dictation model…"),
     ("Расставляю знаки препинания…", "Adjusting punctuation…"),
     ("Не удалось сохранить историю", "Could not save history"),
     ("Не удалось прочитать историю", "Could not read history"),

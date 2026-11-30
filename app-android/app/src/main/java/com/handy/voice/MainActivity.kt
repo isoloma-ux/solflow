@@ -54,7 +54,6 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.system.measureTimeMillis
 
 class MainActivity : AppCompatActivity() {
 
@@ -253,6 +252,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showWhatsNew(lastSeenCode: Int) {
         val history = listOf(
+            Triple(50, "1.2.0", R.string.whatsnew_body_120),
             Triple(49, "1.1.1", R.string.whatsnew_body_111),
             Triple(48, "1.1.0", R.string.whatsnew_body_110),
             Triple(46, "1.0.0", R.string.whatsnew_body_100),
@@ -488,6 +488,15 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        liveDictation?.cancel()
+        if (recorder.isRecording) {
+            recorder.stop()
+            AudioSession.unmute(this)
+        }
+        super.onDestroy()
+    }
+
     /**
      * Пока экран открыт, сверяем показания с реальностью.
      *
@@ -642,7 +651,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         ui.drawerVersion.text = getString(R.string.about_version, BuildConfig.VERSION_NAME)
-        ui.drawerVersion.setOnClickListener { checkUpdateFromDrawer() }
+        if (!BuildConfig.GIGAAM_V4_PILOT) {
+            ui.drawerVersion.setOnClickListener { checkUpdateFromDrawer() }
+        }
     }
 
     /**
@@ -1069,6 +1080,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun prepareEngine() {
+        if (recorder.isRecording || dictationInFlight) return
+        if (LiveDictation.enabled(this) && GigaAmV4Models.hasBundle(this)) {
+            ui.pageDictation.modelName.setText(R.string.gigaam_v4_dictation_title)
+            ui.pageDictation.status.setText(R.string.ready)
+            ui.pageDictation.record.isEnabled = hasMic()
+            return
+        }
         val active = ModelStore.activeFile(this)
         if (active == null) {
             ui.pageDictation.modelName.setText(R.string.model_pick_empty)
@@ -1101,6 +1119,10 @@ class MainActivity : AppCompatActivity() {
      * и уходить ради переключения в каталог — лишний путь.
      */
     private fun chooseModel() {
+        if (LiveDictation.enabled(this) && GigaAmV4Models.hasBundle(this)) {
+            startActivity(Intent(this, SettingsActivity::class.java))
+            return
+        }
         val rows = ModelStore.downloadedFilenames(this).map { filename ->
             val found = Catalog.findByFilename(this, filename)
             Triple(filename, found?.first?.name ?: filename, found?.second?.quant)
@@ -1137,6 +1159,8 @@ class MainActivity : AppCompatActivity() {
 
     private var dictationPulse: Animator? = null
     private var dictationWaveJob: Job? = null
+    private var liveDictation: LiveDictation? = null
+    private var dictationInFlight = false
 
     private fun toggleRecording() {
         if (recorder.isRecording) {
@@ -1146,12 +1170,20 @@ class MainActivity : AppCompatActivity() {
         // Режим микрофона и выбранное устройство берём заново: их могли
         // поменять в настройках, пока экран был открыт.
         recorder = AudioRecorder(AppPrefs.roomMode(this), MicDevices.preferred(this))
-        if (recorder.start()) {
+        val live = LiveDictation.start(this, lifecycleScope) { text ->
+            if (recorder.isRecording) ui.pageDictation.result.text = text
+        }
+        liveDictation = live
+        if (recorder.start(live?.let { it::accept })) {
             AudioSession.playStart(this)
             AudioSession.mute(this)
             haptic(ui.pageDictation.record)
             ui.pageDictation.record.setIconResource(R.drawable.ic_stop)
             ui.pageDictation.status.setText(R.string.recording)
+            if (live != null) {
+                ui.pageDictation.result.text = ""
+                ui.pageDictation.copy.visibility = View.GONE
+            }
             ui.pageDictation.dictationWave.visibility = View.VISIBLE
             if (motionOn()) dictationPulse = startPulse(ui.pageDictation.dictationPulse)
             dictationWaveJob = lifecycleScope.launch {
@@ -1161,6 +1193,8 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } else {
+            live?.cancel()
+            liveDictation = null
             ui.pageDictation.status.setText(R.string.mic_failed)
         }
     }
@@ -1176,6 +1210,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopAndTranscribe() {
         val pcm = recorder.stop()
+        val live = liveDictation
+        liveDictation = null
         AudioSession.unmute(this)
         haptic(ui.pageDictation.record)
         stopDictationMotion()
@@ -1184,34 +1220,38 @@ class MainActivity : AppCompatActivity() {
 
         val seconds = pcm.size.toFloat() / AudioRecorder.SAMPLE_RATE
         if (seconds < 0.3f) {
+            live?.cancel()
             ui.pageDictation.status.setText(R.string.too_short)
             ui.pageDictation.record.isEnabled = true
             return
         }
 
         ui.pageDictation.status.setText(R.string.transcribing)
+        dictationInFlight = true
         lifecycleScope.launch {
-            var text = ""
-            // Модель могла выгрузиться по таймеру, пока экран был открыт, —
-            // без проверки распознавание молча вернуло бы пустоту.
-            val ready = Engine.ensureLoaded(this@MainActivity)
-            val ms = measureTimeMillis {
-                text = if (!ready) "" else withContext(Dispatchers.Default) {
-                    Engine.transcribe(
-                        pcm,
-                        AudioRecorder.SAMPLE_RATE,
-                        AppPrefs.removeFillers(this@MainActivity),
-                    )
+            try {
+                val started = android.os.SystemClock.elapsedRealtime()
+                val recognized = LiveDictation.recognize(this@MainActivity, pcm, live)
+                val text = recognized.text
+                val ms = android.os.SystemClock.elapsedRealtime() - started
+                ui.pageDictation.result.text = text.ifBlank {
+                    getString(if (recognized.modelReady) R.string.nothing_heard else R.string.no_model)
                 }
+                ui.pageDictation.copy.visibility = visibility(text.isNotBlank())
+                if (text.isNotBlank()) TranscriptStore.add(this@MainActivity, text, seconds, pcm)
+                if (recognized.fellBack) {
+                    Snackbar.make(ui.root, R.string.gigaam_v4_fallback, Snackbar.LENGTH_LONG).show()
+                }
+                val rt = if (ms > 0) seconds / (ms / 1000f) else 0f
+                ui.pageDictation.status.text = if (live != null && !recognized.fellBack) {
+                    getString(R.string.gigaam_v4_stopped, seconds, ms / 1000f)
+                } else {
+                    getString(R.string.stats, seconds, ms / 1000f, rt)
+                }
+            } finally {
+                dictationInFlight = false
+                ui.pageDictation.record.isEnabled = hasMic()
             }
-            Engine.scheduleUnload(this@MainActivity)
-            ui.pageDictation.result.text = text.ifBlank { getString(R.string.nothing_heard) }
-            ui.pageDictation.copy.visibility = visibility(text.isNotBlank())
-            if (text.isNotBlank()) TranscriptStore.add(this@MainActivity, text, seconds, pcm)
-
-            val rt = if (ms > 0) seconds / (ms / 1000f) else 0f
-            ui.pageDictation.status.text = getString(R.string.stats, seconds, ms / 1000f, rt)
-            ui.pageDictation.record.isEnabled = true
         }
     }
 

@@ -519,4 +519,5 @@
     <string name="trash_description">Las eliminaciones y restauraciones se sincronizan mediante la nube seleccionada. Los archivos conservados nunca caducan automáticamente.</string>
     <string name="project_actions">Acciones del proyecto</string>
     <string name="whatsnew_body_111">• Interfaz disponible en chino, coreano, japonés, alemán, francés y español.\n• La búsqueda de idiomas funciona desde la primera letra, sin distinguir mayúsculas y minúsculas.\n• Menús de proyectos más compactos, indicadores de IA en los selectores de proyectos y secciones de Ajustes y Acerca de más claras en móviles.\n• Las acciones del proyecto tienen iconos; la eliminación se destaca en rojo y requiere confirmación.</string>
+    <string name="whatsnew_body_120">• GigaAM v4 reconoce el ruso y el inglés mientras dictas e inserta el texto final al detener la grabación.\n• Descarga GigaAM v4 en Ajustes, en la sección Dictado.</string>
 </resources>

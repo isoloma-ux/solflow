@@ -519,4 +519,5 @@
     <string name="trash_description">Suppressions et restaurations se synchronisent via le cloud choisi. Les archives n’expirent jamais automatiquement.</string>
     <string name="project_actions">Actions du projet</string>
     <string name="whatsnew_body_111">• Langues d’interface : chinois, coréen, japonais, allemand, français et espagnol.\n• La recherche de langue fonctionne dès la première lettre, sans distinction de majuscules.\n• Menus de projets plus compacts, indicateurs IA dans les sélecteurs de projet et sections Réglages et À propos plus claires sur mobile.\n• Les actions des projets ont des icônes ; la suppression est en rouge et exige une confirmation.</string>
+    <string name="whatsnew_body_120">• GigaAM v4 reconnaît le russe et l’anglais pendant la dictée et insère le texte final à l’arrêt.\n• Téléchargez GigaAM v4 dans la section Dictée des paramètres.</string>
 </resources>

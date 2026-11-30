@@ -8,6 +8,13 @@
 // собирает на ходу, идут через t().
 
 const EN = {
+  "Окно «Что нового» появляется один раз после обновления.": "The What’s New window appears once after an update.",
+  "GigaAM v4 распознаёт русский и английский во время диктовки и вставляет готовый текст после остановки.": "GigaAM v4 transcribes Russian and English while you speak and inserts the finished text when you stop.",
+  "Потоковая диктовка GigaAM v4": "GigaAM v4 live dictation",
+  "Русский и английский во время записи.": "See Russian and English text while recording.",
+  "Включить": "Enable",
+  "Выключить": "Disable",
+  "Обычная модель": "Standard model",
   "Копировать": "Copy",
   "В любом приложении нажмите {0}: первое нажатие начинает запись, второе вставляет текст в активное поле. Или зажмите, говорите и отпустите.": "In any app, press {0}: press once to start recording, then again to paste the text into the active field. Or hold, speak and release.",
   "Зелёным отмечена активная модель. На вашем {0} GigaAM работает примерно в 115 раз быстрее речи. Скачивание идёт в фоне.": "The active model is marked green. On your {0}, GigaAM runs about 115 times faster than speech. Downloads run in the background.",

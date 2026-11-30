@@ -69,6 +69,9 @@ struct EmbeddingConfig {
 struct ClusteringConfig {
     num_clusters: i32,
     threshold: f32,
+    // The pinned preview adds these fields to the existing Sherpa ABI.
+    #[cfg(feature = "gigaam-v4")]
+    compute_confidence: i32,
 }
 
 #[repr(C)]
@@ -86,6 +89,8 @@ struct CSegment {
     start: f32,
     end: f32,
     speaker: i32,
+    #[cfg(feature = "gigaam-v4")]
+    confidence: f32,
 }
 
 type ProgressCallback = extern "C" fn(i32, i32, *mut c_void) -> i32;
@@ -283,6 +288,8 @@ pub fn voice_similarity(a: &Path, b: &Path, emb_model: &Path) -> Result<f32> {
             start: 0.0,
             end: samples.len() as f32 / SAMPLE_RATE as f32,
             speaker: 0,
+            #[cfg(feature = "gigaam-v4")]
+            confidence: -2.0,
         }];
         Ok(speaker_embedding(&extractor, &samples, &whole, 0))
     };
@@ -346,6 +353,8 @@ fn turns_of(
         clustering: ClusteringConfig {
             num_clusters: -1,
             threshold: CLUSTER_THRESHOLD,
+            #[cfg(feature = "gigaam-v4")]
+            compute_confidence: 0,
         },
         // Те же пороги, что у Kotlin-обёртки на Android: короче 0.2 с —
         // не речь, паузы короче 0.5 с не разрывают реплику.

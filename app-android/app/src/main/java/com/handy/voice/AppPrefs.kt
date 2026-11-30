@@ -13,6 +13,11 @@ object AppPrefs {
 
     private const val PREFS = "handy"
 
+    fun gigaAmV4Dictation(context: Context): Boolean = flag(context, "gigaam_v4_dictation", false)
+
+    fun setGigaAmV4Dictation(context: Context, enabled: Boolean) =
+        setFlag(context, "gigaam_v4_dictation", enabled)
+
     /** Extra room for curved displays whose firmware does not report waterfall insets. */
     fun wideScreenEdges(context: Context): Boolean = flag(context, "wide_screen_edges", false)
     fun setWideScreenEdges(context: Context, enabled: Boolean) = setFlag(context, "wide_screen_edges", enabled)

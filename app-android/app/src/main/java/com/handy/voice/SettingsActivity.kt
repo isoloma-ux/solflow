@@ -12,9 +12,16 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import androidx.core.view.ViewCompat
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.snackbar.Snackbar
 import com.handy.voice.databinding.ActivitySettingsBinding
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Как приложение себя ведёт.
@@ -30,6 +37,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var ui: ActivitySettingsBinding
     private lateinit var section: android.widget.LinearLayout
+    private var gigaAmDownload: Job? = null
 
     /** Системный выбор папки экспорта: доступ запоминается насовсем. */
     private val pickExportDir = registerForActivityResult(
@@ -138,6 +146,18 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         group(R.string.group_dictation)
+        if (BuildConfig.GIGAAM_V4_STREAMING) {
+            val hasModel = GigaAmV4Models.hasBundle(this)
+            if (hasModel || AppPrefs.gigaAmV4Dictation(this)) {
+                switch(
+                    R.string.gigaam_v4_dictation_title, R.string.gigaam_v4_dictation_hint,
+                    AppPrefs.gigaAmV4Dictation(this),
+                ) { AppPrefs.setGigaAmV4Dictation(this, it) }
+            }
+            if (!hasModel) {
+                link(R.string.gigaam_v4_download, R.string.gigaam_v4_download_hint, ::downloadGigaAmV4)
+            }
+        }
         choice(
             R.string.set_clipboard, R.string.set_clipboard_hint,
             listOf(
@@ -371,6 +391,29 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     // --- заготовки строк --------------------------------------------------
+
+    private fun downloadGigaAmV4() {
+        if (gigaAmDownload?.isActive == true) return
+        val bar = Snackbar.make(ui.root, getString(R.string.gigaam_v4_downloading, 0), Snackbar.LENGTH_INDEFINITE)
+        val job = lifecycleScope.launch {
+            try {
+                GigaAmV4Models.download(this@SettingsActivity) { percent ->
+                    withContext(Dispatchers.Main) {
+                        bar.setText(getString(R.string.gigaam_v4_downloading, percent))
+                    }
+                }
+                refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Toast.makeText(this@SettingsActivity, R.string.gigaam_v4_download_failed, Toast.LENGTH_LONG).show()
+            } finally {
+                bar.dismiss()
+            }
+        }
+        gigaAmDownload = job
+        bar.setAction(android.R.string.cancel) { job.cancel() }.show()
+    }
 
     private fun group(title: Int) {
         val density = resources.displayMetrics.density

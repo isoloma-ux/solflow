@@ -519,4 +519,5 @@
     <string name="trash_description">Löschungen und Wiederherstellungen werden über die gewählte Cloud synchronisiert. Archive werden niemals automatisch gelöscht.</string>
     <string name="project_actions">Projektaktionen</string>
     <string name="whatsnew_body_111">• Oberflächensprachen Chinesisch, Koreanisch, Japanisch, Deutsch, Französisch und Spanisch.\n• Die Sprachsuche funktioniert jetzt ab dem ersten Buchstaben, unabhängig von Groß- und Kleinschreibung.\n• Kompaktere Projektmenüs, KI-Kennzeichnungen in der Projektauswahl sowie übersichtlichere Einstellungen und Info-Bereiche auf Mobilgeräten.\n• Projektaktionen haben Symbole; Löschen ist rot hervorgehoben und erfordert eine Bestätigung.</string>
+    <string name="whatsnew_body_120">• GigaAM v4 erkennt Russisch und Englisch beim Diktieren und fügt den fertigen Text nach dem Anhalten ein.\n• Lade GigaAM v4 in den Einstellungen unter „Diktat“ herunter.</string>
 </resources>

@@ -519,4 +519,5 @@
     <string name="trash_description">삭제와 복원은 선택한 클라우드를 통해 동기화됩니다. 보관 파일은 자동으로 만료되지 않습니다.</string>
     <string name="project_actions">프로젝트 작업</string>
     <string name="whatsnew_body_111">• 중국어, 한국어, 일본어, 독일어, 프랑스어 및 스페인어 인터페이스를 지원합니다.\n• 대소문자에 관계없이 첫 글자부터 언어를 검색할 수 있습니다.\n• 모바일 프로젝트 메뉴를 간결하게 만들고 프로젝트 선택기에 AI 표시를 추가했습니다. 설정과 앱 정보도 명확하게 구분했습니다.\n• 프로젝트 작업에 아이콘을 추가했습니다. 삭제는 빨간색으로 표시되며 확인이 필요합니다.</string>
+    <string name="whatsnew_body_120">• GigaAM v4는 받아쓰는 동안 러시아어와 영어를 인식하고, 중지하면 완성된 텍스트를 삽입합니다.\n• 설정의 받아쓰기 항목에서 GigaAM v4를 다운로드하세요.</string>
 </resources>

@@ -16,7 +16,6 @@ permissions:
 
 env:
   TCPP_TAG: v0.2.2
-  SHERPA: 1.13.6
   NDK: 28.2.13676358
 
 jobs:
@@ -47,22 +46,17 @@ jobs:
             https://github.com/handy-computer/transcribe.cpp tcpp
           test -f tcpp/CMakeLists.txt
 
-      - name: Библиотеки sherpa-onnx
-        run: |
-          url=https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA}/sherpa-onnx-v${SHERPA}-android.tar.bz2
-          curl -sL -o sherpa-android.tar.bz2 "$url"
-          mkdir -p sherpa-android
-          tar -xjf sherpa-android.tar.bz2 -C sherpa-android
-          mkdir -p app-android/app/src/main/jniLibs/arm64-v8a
-          find sherpa-android -path "*arm64-v8a*" -name "*.so" \
-            -exec cp {} app-android/app/src/main/jniLibs/arm64-v8a/ \;
-          ls -la app-android/app/src/main/jniLibs/arm64-v8a/
-
       - name: NDK и CMake
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "ndk;$NDK" "cmake;3.31.6" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> "$GITHUB_ENV"
+
+      - name: Библиотеки sherpa-onnx с GigaAM v4
+        run: |
+          stage="$RUNNER_TEMP/solflow-sherpa-v4-android"
+          python3 scripts/prepare-gigaam-v4.py --platform android --output "$stage"
+          echo "SOLFLOW_GIGAAM_V4_SHERPA=$stage" >> "$GITHUB_ENV"
 
       - name: Ключ подписи
         env:
@@ -80,7 +74,9 @@ jobs:
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: solflow
-        run: gradle testDebugUnitTest assembleRelease --no-daemon
+        run: |
+          gradle testDebugUnitTest assembleRelease --no-daemon \
+            -PsolflowGigaAmV4=true -PsolflowGigaAmV4Sherpa="$SOLFLOW_GIGAAM_V4_SHERPA"
 
       # Подпись проверяем прямо здесь: неподписанный или подписанный чужим
       # ключом APK не встанет поверх установленного, а понять это можно
@@ -93,6 +89,7 @@ jobs:
           "$signer" verify --print-certs "$apk"
           "$signer" verify --print-certs "$apk" | grep -q "certificate SHA-256 digest: 61b0ad7f3a5d852e4ba322829adbc814d417a99354af29b32c0f7909bf8daaea" \
             || { echo "APK подписан не нашим ключом"; exit 1; }
+          unzip -tq "$apk" assets/gigaam-v4-streaming.json lib/arm64-v8a/libhandyvoice_gigaam_v4.so
 
       - uses: actions/upload-artifact@v4
         with:
@@ -101,7 +98,7 @@ jobs:
           if-no-files-found: error
 
       - name: Публикуем
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         working-directory: app-android
         env:
           GH_TOKEN: ${{ github.token }}
@@ -113,6 +110,7 @@ jobs:
           # Релиз может ещё не существовать: десктопные сборки идут
           # параллельно, и кто успел первым — заранее не известно.
           gh release view "$tag" >/dev/null 2>&1 \
-            || gh release create "$tag" --draft --title "Sol Flow $tag" --generate-notes
+            || gh release create "$tag" --draft --title "Sol Flow $tag" --generate-notes \
+            || gh release view "$tag" >/dev/null
           gh release upload "$tag" "$out" --clobber
           # Keep the release a draft until all platforms and updater signatures are verified.

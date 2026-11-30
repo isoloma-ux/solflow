@@ -17,6 +17,7 @@ data class OfflineSpeakerSegmentationModelConfig(
 data class FastClusteringConfig(
     var numClusters: Int = -1,
     var threshold: Float = 0.5f,
+    var computeConfidence: Boolean = false,
 )
 
 data class OfflineSpeakerDiarizationConfig(
@@ -27,10 +28,12 @@ data class OfflineSpeakerDiarizationConfig(
     var minDurationOff: Float = 0.5f,
 )
 
-data class OfflineSpeakerDiarizationSegment(
+// Keep the three-argument constructor for stock Sherpa 1.13.6 JNI.
+data class OfflineSpeakerDiarizationSegment @JvmOverloads constructor(
     val start: Float, // in seconds
     val end: Float, // in seconds
     val speaker: Int, // ID of the speaker; count from 0
+    val confidence: Float = -2f,
 )
 
 class OfflineSpeakerDiarization(

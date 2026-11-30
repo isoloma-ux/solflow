@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gigaam_v4_dictation_title">Потоковая диктовка · GigaAM v4</string>
+    <string name="gigaam_v4_dictation_hint">Модель для диктовки на русском и английском. Встречи, импорт и повторная расшифровка используют модель из каталога.</string>
+    <string name="gigaam_v4_download">Скачать GigaAM v4</string>
+    <string name="gigaam_v4_download_hint">Около 252 МБ. После загрузки распознавание работает на устройстве.</string>
+    <string name="gigaam_v4_downloading">Загрузка GigaAM v4 · %1$d%%</string>
+    <string name="gigaam_v4_download_failed">Не удалось загрузить и проверить GigaAM v4. Попробуйте ещё раз.</string>
+    <string name="gigaam_v4_fallback">GigaAM v4 недоступна. Используется обычная модель диктовки.</string>
+    <string name="gigaam_v4_stopped">Запись %1$.1f с · итог через %2$.1f с после остановки</string>
+</resources>
