@@ -102,4 +102,4 @@ try {
     sherpa_dll_sha256 = $dllHashes
     launch_survived_seconds = 10
 } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $output 'windows-upgrade.json') -Encoding utf8
-Write-Host "Sol Flow 1.1.1 -> $version: synthetic data preserved and installed program launched."
+Write-Host ('Sol Flow 1.1.1 -> {0}. Synthetic data preserved and installed program launched.' -f $version)

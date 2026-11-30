@@ -112,5 +112,8 @@ jobs:
           gh release view "$tag" >/dev/null 2>&1 \
             || gh release create "$tag" --draft --title "Sol Flow $tag" --generate-notes \
             || gh release view "$tag" >/dev/null
+          if [ "$(gh release view "$tag" --json isDraft --jq '.isDraft')" != true ]; then
+            exit 0
+          fi
           gh release upload "$tag" "$out" --clobber
           # Keep the release a draft until all platforms and updater signatures are verified.

@@ -126,6 +126,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Parse the Windows upgrade check before building
+        shell: pwsh
+        run: $null = [scriptblock]::Create((Get-Content ../../scripts/check-windows-upgrade.ps1 -Raw))
+
       # Ключи Google OAuth: в репозитории их нет (защита GitHub от утечек),
       # файл собирается из секрета. Без секрета — пустые ключи, Google Drive
       # в интерфейсе объяснит, что не настроен.
@@ -191,6 +195,7 @@ jobs:
       # существуют, ещё на сборке, а в обычной проверке никаких DLL нет
       # (проверено падением прогона).
       - name: Сборка
+        id: build-windows
         shell: bash
         # Ключ подписи обновлений нужен и здесь: с настроенным updater
         # tauri build без него падает (проверено падением прогона).
@@ -235,6 +240,7 @@ jobs:
       # Номер прогона в имени: версия меняется по смыслу, а сборок между
       # версиями бывает несколько, и путать их не хочется.
       - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.build-windows.outcome == 'success' }}
         with:
           name: SolFlow-Windows-${{ github.run_number }}-${{ github.run_attempt }}
           path: |

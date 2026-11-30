@@ -21,6 +21,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Parse the Windows upgrade check before building
+        shell: pwsh
+        run: $null = [scriptblock]::Create((Get-Content ../../scripts/check-windows-upgrade.ps1 -Raw))
+
       # Ключи Google OAuth: в репозитории их нет (защита GitHub от утечек),
       # файл собирается из секрета. Без секрета — пустые ключи, Google Drive
       # в интерфейсе объяснит, что не настроен.
@@ -149,6 +153,9 @@ jobs:
           gh release view "$tag" >/dev/null 2>&1 \
             || gh release create "$tag" --draft --title "Sol Flow $tag" --notes-file notes.md \
             || gh release view "$tag" >/dev/null
+          if [ "$(gh release view "$tag" --json isDraft --jq '.isDraft')" != true ]; then
+            exit 0
+          fi
           gh release upload "$tag" "$out" "$out.sig" --clobber
           # Keep the release a draft until all platforms and updater signatures are verified.
 
@@ -283,6 +290,9 @@ jobs:
           gh release view "$tag" >/dev/null 2>&1 \
             || gh release create "$tag" --draft --title "Sol Flow $tag" --generate-notes \
             || gh release view "$tag" >/dev/null
+          if [ "$(gh release view "$tag" --json isDraft --jq '.isDraft')" != true ]; then
+            exit 0
+          fi
           gh release upload "$tag" "$out" "$out.sig" "SolFlow_${version}_macOS.zip" \
             --clobber
           # Keep the release a draft until all platforms and updater signatures are verified.
@@ -302,6 +312,9 @@ jobs:
           MACOS_RESULT: ${{ needs.macos.result }}
         run: |
           tag="$GITHUB_REF_NAME"
+          if [ "$(gh release view "$tag" --json isDraft --jq '.isDraft')" != true ]; then
+            exit 0
+          fi
           version="${tag#v}"
           jq -n --arg version "$version" \
             '{version: $version, notes: "Обновление Sol Flow", platforms: {}}' > latest.json
