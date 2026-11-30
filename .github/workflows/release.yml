@@ -146,28 +146,13 @@ jobs:
           cp target/release/bundle/nsis/*-setup.exe "$out"
           cp target/release/bundle/nsis/*-setup.exe.sig "$out.sig"
 
-          # Манифест для встроенного обновления: по нему приложение узнаёт
-          # версию, адрес файла и его подпись.
-          jq -n \
-            --arg version "$version" \
-            --arg signature "$(cat "$out.sig")" \
-            --arg url "https://github.com/isoloma-ux/solflow/releases/download/$tag/$out" \
-            '{version: $version, notes: "Обновление Sol Flow",
-              platforms: {"windows-x86_64": {signature: $signature, url: $url}}}' \
-            > latest.json
-          cat latest.json
-
           gh release view "$tag" >/dev/null 2>&1 \
             || gh release create "$tag" --draft --title "Sol Flow $tag" --notes-file notes.md \
             || gh release view "$tag" >/dev/null
-          gh release upload "$tag" "$out" "$out.sig" latest.json --clobber
+          gh release upload "$tag" "$out" "$out.sig" --clobber
           # Keep the release a draft until all platforms and updater signatures are verified.
 
-  # Mac ждёт Windows, чтобы безопасно дополнить общий манифест, и при
-  # сбое Windows может подготовить собственное обновление.
   macos:
-    needs: windows
-    if: ${{ !cancelled() }}
     runs-on: macos-15
     env:
       MACOSX_DEPLOYMENT_TARGET: "14.0"
@@ -279,8 +264,6 @@ jobs:
           path: desktop/src-tauri/SolFlow-test-macOS.zip
           if-no-files-found: error
 
-      # Приложение кладётся в архив с именем без пробелов, а в манифест
-      # дописывается вторая платформа — к той, что уже положила Windows.
       - name: Публикуем
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         env:
@@ -300,21 +283,44 @@ jobs:
           gh release view "$tag" >/dev/null 2>&1 \
             || gh release create "$tag" --draft --title "Sol Flow $tag" --generate-notes \
             || gh release view "$tag" >/dev/null
-          if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq latest.json; then
-            gh release download "$tag" -p latest.json --clobber
-          else
-            jq -n --arg version "$version" \
-              '{version: $version, notes: "Обновление Sol Flow", platforms: {}}' > latest.json
-          fi
-          jq \
-            --arg signature "$(cat "$out.sig")" \
-            --arg url "https://github.com/isoloma-ux/solflow/releases/download/$tag/$out" \
-            '.platforms["darwin-aarch64"] = {signature: $signature, url: $url}' \
-            latest.json > latest.new.json
-          mv latest.new.json latest.json
-          cat latest.json
-
           gh release upload "$tag" "$out" "$out.sig" "SolFlow_${version}_macOS.zip" \
-            latest.json --clobber
+            --clobber
           # Keep the release a draft until all platforms and updater signatures are verified.
+
+  updater-manifest:
+    needs: [windows, macos]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') &&
+      (needs.windows.result == 'success' || needs.macos.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assemble latest.json for the successful desktop builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+          MACOS_RESULT: ${{ needs.macos.result }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          jq -n --arg version "$version" \
+            '{version: $version, notes: "Обновление Sol Flow", platforms: {}}' > latest.json
+
+          add_platform() {
+            local platform="$1" file="$2"
+            gh release download "$tag" --pattern "$file.sig"
+            jq --arg platform "$platform" --arg signature "$(cat "$file.sig")" \
+              --arg url "https://github.com/$GH_REPO/releases/download/$tag/$file" \
+              '.platforms[$platform] = {signature: $signature, url: $url}' \
+              latest.json > updated.json
+            mv updated.json latest.json
+          }
+
+          if [ "$WINDOWS_RESULT" = success ]; then
+            add_platform windows-x86_64 "SolFlow_${version}_x64-setup.exe"
+          fi
+          if [ "$MACOS_RESULT" = success ]; then
+            add_platform darwin-aarch64 "SolFlow_${version}_aarch64.app.tar.gz"
+          fi
+          gh release upload "$tag" latest.json --clobber
 
