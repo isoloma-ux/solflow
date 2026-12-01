@@ -297,8 +297,14 @@ pub fn load(app: &AppHandle) -> Settings {
 }
 
 pub fn save(app: &AppHandle, settings: &Settings) {
-    if let Some(p) = path(app) {
-        let _ = std::fs::create_dir_all(p.parent().unwrap());
-        let _ = std::fs::write(p, serde_json::to_string_pretty(settings).unwrap());
+    if let Err(error) = save_checked(app, settings) {
+        log::warn!("не удалось сохранить настройки: {error}");
     }
+}
+
+pub(crate) fn save_checked(app: &AppHandle, settings: &Settings) -> anyhow::Result<()> {
+    let dir = app.path().app_data_dir()?;
+    std::fs::create_dir_all(&dir)?;
+    crate::transcript_store::atomic_write(&dir.join("settings.json"), &serde_json::to_vec_pretty(settings)?)?;
+    Ok(())
 }

@@ -85,6 +85,12 @@ pub fn build(app: &tauri::AppHandle, description: &str) -> String {
         .unwrap()
         .clone()
         .unwrap_or_else(|| "не загружена".to_string());
+    #[cfg(feature = "gigaam-v4")]
+    let model = if crate::gigaam_v4::enabled(app) {
+        "GigaAM v4".to_owned()
+    } else {
+        model
+    };
 
     let os = crate::sys::os_version();
 

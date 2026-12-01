@@ -46,9 +46,12 @@ Step-by-step with screenshots (in Russian) on the
   Accessibility and allow display over other apps. On Xiaomi also enable
   autostart and lift the battery restrictions.
 
-After installing, open Models and download one for your language. For
-Russian — GigaAM v3, about 270 MB; for English — Parakeet TDT 0.6B. The app
-finds updates itself and offers to install them.
+After installing, open Models. Download and select GigaAM v4 for dictation, meetings and audio files in Russian and English. The app offers updates as they become available.
+
+## New in 1.3.0
+
+- When selected, GigaAM v4 handles both dictation and recordings. GigaAM v4 alone is enough to transcribe meetings and imported audio files.
+- In Auto mode, NVIDIA Nemotron 3 identifies speakers in recordings on your device.
 
 ## New in 1.1.1
 
@@ -183,13 +186,7 @@ connect the other.
 
 ## About the models
 
-The main one for Russian is **GigaAM v3 e2e-ctc** (Sber): twenty times
-faster than real time on a Xiaomi 15, over a hundred times on Apple silicon
-with Metal. For English — Parakeet TDT 0.6B, for two dozen European
-languages — Parakeet v3 and Canary 1B v2, for rare languages — Whisper
-(slower). All models are GGUF files for
-[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp); the
-catalogue is inherited from [Handy](https://github.com/cjpais/Handy).
+**GigaAM v4** recognizes Russian and English, including both languages in one recording. The streaming model runs through sherpa-onnx. The catalog also includes GigaAM v3 for Russian, Parakeet TDT for English, and multilingual Parakeet, Canary and Whisper models. GGUF models run through [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp).
 
 Measured along the way: size does not predict speed (Parakeet at 463 MB is
 twelve times faster than Whisper Medium at 481 MB), and the F16 variant on a

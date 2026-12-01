@@ -1,4 +1,7 @@
 {
+  "Choosing a speaker count downloads the 27 MB CAM++ model.": "話者数を手動で選ぶと CAM++ モデル（27 MB）がダウンロードされます。",
+  "When selected, GigaAM v4 now transcribes meetings and audio files in Russian and English. Only GigaAM v4 is needed for recognition.": "GigaAM v4 を選択すると、ロシア語と英語の会議や音声ファイルも文字起こしできます。音声認識に必要なのは GigaAM v4 だけです。",
+  "In Auto mode, NVIDIA Nemotron 3 identifies who spoke when in a meeting.": "自動モードでは、NVIDIA Nemotron 3 が会議で誰がいつ話したかを識別します。",
   "Streaming model for dictation. Text appears while you record.": "音声入力用のストリーミングモデルです。録音中にテキストが表示されます。",
   "Russian and English": "ロシア語と英語",
   "Download and select": "ダウンロードして選択",
@@ -1759,5 +1762,12 @@
   "← All meetings": "← すべての会議",
   "← Back": "← 戻る",
   "−10 s": "−10秒",
-  "⌥Space": "⌥Space"
+  "⌥Space": "⌥Space",
+  "Choose a model for the language of your recording. GigaAM v4 supports Russian and English.": "録音の言語に合わせてモデルを選んでください。GigaAM v4 はロシア語と英語に対応しています。",
+  "Dictation, meetings and audio files in Russian and English.": "ロシア語と英語の音声入力、会議録音と音声ファイルの文字起こし。",
+  "Choose a speech model under Models.": "「モデル」で音声認識モデルを選んでください。",
+  "No speech model selected": "音声認識モデルが選択されていません",
+  "Select another speech model first": "先に別の音声認識モデルを選んでください",
+  "Recognizes Russian and English. Dictation text appears as you speak. Meetings and audio files include timestamps for each phrase.": "ロシア語と英語に対応。音声入力中は話した内容がその場で表示されます。会議と音声ファイルの文字起こしにはフレーズごとにタイムスタンプが付きます。",
+  "Choose GigaAM v4 for Russian and English dictation, meetings, and audio files. For other languages, choose a model that supports the recording language.": "ロシア語と英語の音声入力、会議、音声ファイルには GigaAM v4 を選択してください。その他の言語には、録音の言語に対応するモデルを選んでください。"
 }

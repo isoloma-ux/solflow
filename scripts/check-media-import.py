@@ -1,44 +1,30 @@
 #!/usr/bin/env python3
-"""Compile actual fetch/tools/net modules with a minimal app-path adapter.
-Default: isolated regression tests. --install DIR installs helpers only in DIR.
---fetch DIR URL downloads into DIR without browser cookies; --install must run first.
-"""
+"""Test the media downloader, or use --install DIR / --fetch DIR URL with isolated data."""
+import argparse
+import os
 from pathlib import Path
-import os,subprocess,tempfile,sys
-root=Path(__file__).resolve().parents[1]
-deps=Path(os.environ.get('SOLFLOW_TEST_DEPS',root/'desktop/src-tauri/target/release/deps'))
-with tempfile.TemporaryDirectory(prefix='solflow-media-test-') as out:
- p=Path(out)/'harness.rs'
- p.write_text('''extern crate self as tauri;
-pub struct AppHandle;
-pub trait Manager { fn path(&self)->Paths {Paths} }
-impl Manager for AppHandle {}
-pub struct Paths;
-impl Paths { pub fn app_data_dir(&self)->std::io::Result<std::path::PathBuf> {
- Ok(std::path::PathBuf::from(std::env::var_os("SOLFLOW_MEDIA_TEST_DIR").expect("isolated test directory")))
-} }
-mod sys { pub fn command(p:impl AsRef<std::ffi::OsStr>)->std::process::Command {std::process::Command::new(p)} }
-'''+''.join('#[path="'+(root/'desktop/src-tauri/src'/f'{n}.rs').as_posix()+'"] mod '+n+';\n' for n in ['net','tools','fetch'])+'''
-fn main()->anyhow::Result<()> {
- let a:Vec<String>=std::env::args().collect();
- let dir=std::path::PathBuf::from(&a[2]); std::fs::create_dir_all(&dir)?;
- std::env::set_var("SOLFLOW_MEDIA_TEST_DIR",&dir);tools::init(&AppHandle);
- if a[1]=="--install" {tools::install(&|p|println!("helpers {p}%"))?;}
- else if a[1]=="--fetch" {
-  let report=|d,t| {if d>0 {println!("bytes {d}/{t}");}};
-  let result=fetch::fetch(&a[3],&dir,&fetch::Progress{report:&report,cancelled:&||false},None)?;
-  println!("RESULT {} {}",result.0.display(),result.1);
- }
- Ok(())
-}
-''')
- test=len(sys.argv)==1
- cmd=['rustc','--edition=2021',str(p),'-L','dependency='+str(deps),'-o',str(Path(out)/('check.exe' if os.name=='nt' else 'check')),'-A','dead_code','-C','lto=thin']
- if test:cmd+=['--test']
- for name in ['serde_json','sha2','anyhow','ureq']:
-  libs=sorted(deps.glob('lib'+name+'-*.rlib'),key=lambda p:p.stat().st_mtime,reverse=True)
-  assert libs,name
-  cmd+=['--extern',name+'='+str(libs[0])]
- subprocess.run(cmd,check=True)
- args=[str(Path(out)/('check.exe' if os.name=='nt' else 'check'))]+(['--test-threads=1'] if test else sys.argv[1:])
- subprocess.run(args,check=True,timeout=900)
+import subprocess
+
+parser = argparse.ArgumentParser(description=__doc__)
+modes = parser.add_mutually_exclusive_group()
+modes.add_argument('--install', type=Path, metavar='DIR')
+modes.add_argument('--fetch', nargs=2, metavar=('DIR', 'URL'))
+args = parser.parse_args()
+arguments = []
+if args.install:
+    arguments = ['--install', str(args.install.resolve())]
+elif args.fetch:
+    arguments = ['--fetch', str(Path(args.fetch[0]).resolve()), args.fetch[1]]
+
+desktop = Path(__file__).resolve().parents[1] / 'desktop/src-tauri'
+command = ['cargo', 'run' if arguments else 'test', '--locked', '--release',
+           '--example', 'media_import_check']
+env = os.environ.copy()
+if env.get('SOLFLOW_GIGAAM_V4_SHERPA'):
+    command += ['--features', 'gpu,gigaam-v4' if os.name == 'nt' else 'gigaam-v4']
+else:
+    command.append('--no-default-features')
+if os.name == 'nt':
+    libdirs = [desktop / 'target/release', desktop / 'sherpa-v4/lib', desktop / 'llama/lib']
+    env['PATH'] = os.pathsep.join([*map(str, libdirs), env['PATH']])
+subprocess.run([*command, '--', *(arguments or ['--test-threads=1'])], cwd=desktop, env=env, check=True)

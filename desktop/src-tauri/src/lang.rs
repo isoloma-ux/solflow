@@ -44,6 +44,8 @@ pub fn t(app: &tauri::AppHandle, text: &str) -> String {
 
 /// Строки, которые человек видит из Rust.
 const EN: &[(&str, &str)] = &[
+    ("Модель речи не выбрана", "No speech model selected"),
+    ("Сначала выберите другую модель речи", "Select another speech model first"),
     ("GigaAM v4 недоступна. Использую обычную модель…", "GigaAM v4 is unavailable. Using the regular dictation model…"),
     ("Расставляю знаки препинания…", "Adjusting punctuation…"),
     ("Не удалось сохранить историю", "Could not save history"),

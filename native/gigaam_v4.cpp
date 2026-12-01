@@ -91,6 +91,19 @@ char *sf_gigaam_v4_text(void *handle) {
 
 void sf_gigaam_v4_free_text(char *text) { free(text); }
 
+const char *sf_gigaam_v4_json(void *handle) {
+  auto *session = static_cast<GigaAmSession *>(handle);
+  try {
+    return SherpaOnnxGetOnlineStreamResultAsJson(session->recognizer, session->stream);
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+void sf_gigaam_v4_free_json(const char *json) {
+  SherpaOnnxDestroyOnlineStreamResultJson(json);
+}
+
 void sf_gigaam_v4_destroy(void *handle) {
   auto *session = static_cast<GigaAmSession *>(handle);
   if (!session) return;

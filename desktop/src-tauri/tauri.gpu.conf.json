@@ -1,5 +1,8 @@
 {
   "bundle": {
-    "resources": ["*.dll"]
+    "resources": [
+      "*.dll",
+      "nemotron/"
+    ]
   }
 }

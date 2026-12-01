@@ -13,6 +13,8 @@ int32_t sf_gigaam_v4_accept(void *session, const float *pcm, int32_t count,
                            int32_t rate);
 int32_t sf_gigaam_v4_finish(void *session);
 char *sf_gigaam_v4_text(void *session);
+const char *sf_gigaam_v4_json(void *session);
+void sf_gigaam_v4_free_json(const char *json);
 void sf_gigaam_v4_free_text(char *text);
 void sf_gigaam_v4_destroy(void *session);
 

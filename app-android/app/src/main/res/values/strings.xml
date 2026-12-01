@@ -177,6 +177,7 @@
     <string name="meeting_import_failed">Не удалось прочитать аудиофайл</string>
     <string name="meeting_diarize">Разделить говорящих</string>
     <string name="diarize_dialog_title">Сколько человек говорило?</string>
+    <string name="diarize_manual_download_hint">При ручном выборе числа говорящих скачается модель CAM++, 27 МБ.</string>
     <string name="diarize_download_hint">При первом запуске скачается модель, 27 МБ</string>
     <string name="export_open">Открыть</string>
 
@@ -563,12 +564,12 @@
     <string name="project_actions">Действия с проектом</string>
     <string name="whatsnew_body_111">• Интерфейс на китайском, корейском, японском, немецком, французском и испанском языках.\n• Поиск языков работает с первой буквы независимо от регистра.\n• На телефоне компактнее меню проектов, видны отметки ИИ при выборе проекта, настройки и сведения о приложении разделены на блоки.\n• У действий с проектом появились иконки; удаление выделено красным и требует подтверждения.</string>
     <string name="whatsnew_body_120">• GigaAM v4 распознаёт русский и английский во время диктовки и вставляет готовый текст после остановки.\n• Скачайте GigaAM v4 в настройках, в разделе «Диктовка».</string>
+    <string name="whatsnew_body_130">• Выбранная GigaAM v4 теперь расшифровывает встречи и аудиофайлы на русском и английском. Для этого достаточно одной модели GigaAM v4.\n• В режиме «Авто» модель NVIDIA Nemotron 3 определяет, кто и когда говорил на встрече.</string>
     <string name="whatsnew_body_121">• GigaAM v4 появилась в разделе «Модели». Скачайте и выберите её прямо из списка.</string>
-    <string name="gigaam_v4_model_description">Потоковая модель для диктовки. Текст появляется во время записи.</string>
+    <string name="gigaam_v4_model_description">Распознаёт русскую и английскую речь. Текст диктовки появляется во время записи. Во встречах и аудиофайлах у каждой фразы есть отметка времени.</string>
     <string name="gigaam_v4_languages">Русский и английский</string>
     <string name="gigaam_v4_install">Скачать и выбрать</string>
-    <string name="gigaam_v4_recordings_model">Для записей</string>
-    <string name="gigaam_v4_catalog_advice">Для диктовки на русском и английском выберите GigaAM v4. Она распознаёт речь во время записи. Для встреч и аудиофайлов выберите модель по языку записи.</string>
+    <string name="gigaam_v4_catalog_advice">Выберите GigaAM v4 для диктовки, встреч и аудиофайлов на русском и английском. Для других языков выберите модель, которая поддерживает язык записи.</string>
     <string name="gigaam_v4_downloading">Загрузка GigaAM v4 · %1$d%%</string>
     <string name="gigaam_v4_download_failed">Не удалось загрузить и проверить GigaAM v4. Попробуйте ещё раз.</string>
 </resources>

@@ -14,7 +14,7 @@ use anyhow::{anyhow, Result};
 use tauri::{AppHandle, Manager};
 
 /// Имя файла модели в папке моделей приложения. Одно, знакомое каталогу.
-pub const MODEL_FILE: &str = "Qwen3-4B-Q4_K_M.gguf";
+pub use crate::models::SUMMARY_MODEL_FILE as MODEL_FILE;
 pub const MODEL_URL: &str =
     "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf";
 pub const MODEL_MB: u64 = 2440;

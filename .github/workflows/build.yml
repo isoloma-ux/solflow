@@ -77,6 +77,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check the version across all platforms
+        run: python3 scripts/check-release-version.py
+
       - name: Bundled translations and language search
         run: |
           python3 scripts/build-ui-locales.py --check
@@ -228,6 +231,9 @@ jobs:
       - name: Build pinned Sherpa for GigaAM v4 and speaker diarization
         run: python ../../scripts/prepare-gigaam-v4.py --platform windows
 
+      - name: Stage the pinned Windows CPU diarizer and model
+        run: python ../../scripts/stage-desktop-nemotron.py --platform windows
+
       # Библиотека саммери: llama.cpp со своим ggml одной DLL за узким
       # шимом. Версия закреплена коммитом — сборка должна повторяться.
       - name: Библиотека саммери (llama)
@@ -285,7 +291,7 @@ jobs:
 
       - name: Upgrade from the previous Sol Flow release on clean Windows
         shell: pwsh
-        timeout-minutes: 12
+        timeout-minutes: 25
         run: '& ../../scripts/check-windows-upgrade.ps1'
 
       - name: Verify Windows payload and record checksums

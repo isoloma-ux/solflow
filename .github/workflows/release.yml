@@ -21,6 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check release version
+        run: python ../../scripts/check-release-version.py
+
       - name: Parse the Windows upgrade check before building
         shell: pwsh
         run: $null = [scriptblock]::Create((Get-Content ../../scripts/check-windows-upgrade.ps1 -Raw))
@@ -56,6 +59,9 @@ jobs:
 
       - name: Build pinned Sherpa for GigaAM v4 and speaker diarization
         run: python ../../scripts/prepare-gigaam-v4.py --platform windows
+
+      - name: Stage the pinned Windows CPU diarizer and model
+        run: python ../../scripts/stage-desktop-nemotron.py --platform windows
 
       # Библиотека саммери: llama.cpp со своим ggml одной DLL за узким
       # шимом. Версия закреплена коммитом — сборка должна повторяться.
@@ -101,13 +107,12 @@ jobs:
 
       - name: Upgrade from the previous Sol Flow release on clean Windows
         shell: pwsh
-        timeout-minutes: 12
+        timeout-minutes: 25
         run: '& ../../scripts/check-windows-upgrade.ps1'
 
       - name: Проверка загрузчика и установки компонентов Windows
         shell: pwsh
         run: |
-          $env:SOLFLOW_TEST_DEPS = "$PWD/target/release/deps"
           python ../../scripts/check-media-import.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python ../../scripts/check-media-import.py --install "$env:RUNNER_TEMP/solflow-media-check"
@@ -168,6 +173,9 @@ jobs:
         working-directory: desktop/src-tauri
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check release version
+        run: python ../../scripts/check-release-version.py
 
       # Ключи Google OAuth: в репозитории их нет (защита GitHub от утечек),
       # файл собирается из секрета. Без секрета — пустые ключи, Google Drive
@@ -242,12 +250,14 @@ jobs:
           APPLE_SIGNING_IDENTITY: "Sol Flow Signing"
           SOLFLOW_GIGAAM_V4_SHERPA: ${{ github.workspace }}/desktop/src-tauri/sherpa-v4
         run: |
+          python3 ../../scripts/stage-desktop-nemotron.py --platform macos --sign-identity "$APPLE_SIGNING_IDENTITY"
           rm -rf target/release/bundle/macos
           cargo test --locked --features gigaam-v4 --lib -- --test-threads=1
           tauri build --features gigaam-v4 --bundles app --config tauri.mac-release.conf.json
           # Проверяем, что подпись «на месте» действительно легла: без неё
           # система объявляет скачанный бандл повреждённым (проверено).
-          codesign --verify --verbose=1 "target/release/bundle/macos/Sol Flow.app"
+          codesign --verify --deep --strict --verbose=1 "target/release/bundle/macos/Sol Flow.app"
+          python3 ../../scripts/check-desktop-speech.py --installed "target/release/bundle/macos/Sol Flow.app" --test-gigaam
           # Подпись должна быть нашим сертификатом: с «на месте» разрешения
           # слетали при каждом обновлении.
           codesign -dvv "target/release/bundle/macos/Sol Flow.app" 2>&1 \

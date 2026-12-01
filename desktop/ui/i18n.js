@@ -8,13 +8,14 @@
 // собирает на ходу, идут через t().
 
 const EN = {
+  "Выбранная GigaAM v4 теперь расшифровывает встречи и аудиофайлы на русском и английском. Для этого достаточно одной модели GigaAM v4.": "When selected, GigaAM v4 now transcribes meetings and audio files in Russian and English. Only GigaAM v4 is needed for recognition.",
+  "В режиме «Авто» модель NVIDIA Nemotron 3 определяет, кто и когда говорил на встрече.": "In Auto mode, NVIDIA Nemotron 3 identifies who spoke when in a meeting.",
   "В каталоге моделей обновилась подсказка. Для потоковой диктовки на русском и английском она рекомендует GigaAM v4.": "The model catalog now recommends GigaAM v4 for streaming dictation in Russian and English.",
   "Окно «Что нового» появляется один раз после обновления.": "The What’s New window appears once after an update.",
   "GigaAM v4 распознаёт русский и английский во время диктовки и вставляет готовый текст после остановки.": "GigaAM v4 transcribes Russian and English while you speak and inserts the finished text when you stop.",
-  "Для диктовки на русском и английском выберите GigaAM v4. Она распознаёт речь во время записи. Для встреч и аудиофайлов выберите модель по языку записи.": "Choose GigaAM v4 for Russian and English dictation. It recognizes speech while you record. For meetings and audio files, choose a model that supports the recording language.",
-  "Потоковая диктовка на русском и английском. Для встреч и аудиофайлов используется выбранная обычная модель.": "Streaming dictation in Russian and English. Meetings and audio files use the selected standard model.",
-  "Потоковая диктовка GigaAM v4": "GigaAM v4 live dictation",
-  "Русский и английский во время записи.": "See Russian and English text while recording.",
+  "Выбирайте модель по языку записи. Для русского и английского подойдёт GigaAM v4.": "Choose a model for the language of your recording. GigaAM v4 supports Russian and English.",
+  "Диктовка, встречи и аудиофайлы на русском и английском.": "Dictation, meetings and audio files in Russian and English.",
+  "Скачать и выбрать": "Download and select",
   "Включить": "Enable",
   "Выключить": "Disable",
   "Обычная модель": "Standard model",
@@ -305,7 +306,7 @@ const EN = {
   "Не удалось сохранить запись: {0}": "Could not save the recording: {0}",
   "Русский": "Russian",
   "примерно в 115 раз быстрее речи. Скачивание идет в фоне.": "about 115 times faster than speech. Downloads run in the background.",
-  "Модель не найдена — положите .gguf в папку моделей": "No model found — put a .gguf into the models folder",
+  "Выберите модель в разделе «Модели».": "Choose a speech model under Models.",
   "Загружаю модель в память": "Loading the model into memory",
   "Готово. Нажмите кнопку или сочетание": "Ready. Press the button or the shortcut",
   "Идет запись": "Recording",

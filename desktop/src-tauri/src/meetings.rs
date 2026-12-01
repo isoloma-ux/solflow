@@ -23,6 +23,9 @@ use tauri_plugin_dialog::DialogExt;
 use crate::wav::{WavReader, WavWriter, SAMPLE_RATE};
 use crate::{cleanup, segmenter};
 
+#[cfg(feature = "gigaam-v4")]
+mod v4;
+
 // --- данные ----------------------------------------------------------------
 
 pub const STATE_RECORDED: &str = "recorded";
@@ -166,6 +169,7 @@ pub struct MeetingState {
     cancel: Mutex<HashMap<i64, Arc<AtomicBool>>>,
     /// Скачано и всего байт по ссылке — окно показывает мегабайты и скорость.
     fetched: Mutex<HashMap<i64, (u64, u64)>>,
+    gguf_transcription: Mutex<Option<i64>>,
     recording_id: Mutex<Option<i64>>,
     rec_stop: Mutex<Option<Arc<AtomicBool>>>,
     rec_samples: Arc<AtomicU64>,
@@ -184,6 +188,7 @@ impl MeetingState {
             phase: Mutex::new(HashMap::new()),
             cancel: Mutex::new(HashMap::new()),
             fetched: Mutex::new(HashMap::new()),
+            gguf_transcription: Mutex::new(None),
             recording_id: Mutex::new(None),
             rec_stop: Mutex::new(None),
             rec_samples: Arc::new(AtomicU64::new(0)),
@@ -1339,33 +1344,9 @@ pub fn transcribe(app: &AppHandle, id: i64) {
 }
 
 fn transcribe_job(app: &AppHandle, id: i64) -> Result<()> {
-    let engine = app.state::<crate::AppState>().engine.clone();
-    // Модель могла быть выгружена по таймеру простоя — расшифровка обязана
-    // поднять её сама, а не ждать, пока это сделает диктовка (проверено
-    // падением «модель не загружена» после долгой работы без диктовки).
-    crate::ensure_model_loaded(app.clone());
-    // Загрузка идёт в фоне — подождём её.
-    for _ in 0..60 {
-        if engine.is_loaded() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_secs(1));
-    }
-    if !engine.is_loaded() {
-        return Err(anyhow!("модель не загружена"));
-    }
-
-    // Флаг отмены снимаем на входе: если прошлую встречу отменили ровно на
-    // границе куска, поднятый флаг достался бы этой — и она упала бы на
-    // первом же куске «сама собой».
-    engine.clear_cancel();
-
     let mut meta = load_meta(app, id).ok_or_else(|| anyhow!("встреча пропала"))?;
     let mut wav = WavReader::open(&audio_file(app, id))?;
-    let sr = SAMPLE_RATE as u64;
-    let frame = segmenter::frame_samples(SAMPLE_RATE);
-    let total = wav.total_samples;
-    if total < sr / 2 {
+    if wav.total_samples < SAMPLE_RATE as u64 / 2 {
         return Err(anyhow!("запись пустая"));
     }
 
@@ -1385,103 +1366,48 @@ fn transcribe_job(app: &AppHandle, id: i64) -> Result<()> {
             .unwrap_or(true)
     };
 
-    // Первый проход: энергии кадров всего файла. Для двух часов это 360
-    // тысяч float — копейки по сравнению с самим звуком.
-    let frames = (total / frame as u64) as usize;
-    let mut loud = Vec::with_capacity(frames);
-    let block = frame * 500;
-    let mut offset = 0u64;
-    while loud.len() < frames {
-        if cancelled() {
-            return Ok(());
-        }
-        let pcm = wav.read(offset, block)?;
-        if pcm.is_empty() {
-            break;
-        }
-        let mut o = 0usize;
-        while o + frame <= pcm.len() && loud.len() < frames {
-            loud.push(segmenter::frame_energy(&pcm, o, frame));
-            o += frame;
-        }
-        offset += o as u64;
-    }
-
-    let max_single = (segmenter::MAX_SEGMENT_SEC * SAMPLE_RATE as f32) as u64;
-    let cuts = if total <= max_single {
-        Vec::new()
-    } else {
-        segmenter::cut_frames(&loud)
-    };
-    let mut bounds = vec![0u64];
-    bounds.extend(cuts.iter().map(|&c| c as u64 * frame as u64));
-    bounds.push(frames as u64 * frame as u64);
-    let ranges: Vec<(u64, u64)> = bounds
-        .windows(2)
-        .map(|w| (w[0], w[1].min(total)))
-        .filter(|(a, b)| b.saturating_sub(*a) > (frame * 5) as u64)
-        .collect();
-
-    // Второй проход: куски читаются с диска и распознаются по одному.
-    // Черновик и исходный ответ модели сохраняются отдельно. Прежняя
-    // полная расшифровка остаётся основной до успешного завершения.
-    let mut segments: Vec<Segment> = Vec::new();
-    let mut raw_segments: Vec<Segment> = Vec::new();
-    for (index, (from, to)) in ranges.iter().enumerate() {
-        if cancelled() {
-            engine.clear_cancel();
-            return Ok(());
-        }
-        let pcm = wav.read(*from, (*to - *from) as usize)?;
-        // Брошенный по отмене кусок возвращает ошибку — это не поломка, а
-        // ровно то, чего просил человек.
-        let raw_text = match engine.transcribe_segment(&pcm) {
-            Ok(text) => text,
-            Err(e) => {
-                engine.clear_cancel();
-                if cancelled() {
-                    return Ok(());
-                }
-                return Err(e);
-            }
-        };
-        if cancelled() {
-            engine.clear_cancel();
-            return Ok(());
-        }
-        let text = cleanup::clean(&raw_text);
-        raw_segments.push(Segment {
-            s: *from as f32 / sr as f32,
-            e: *to as f32 / sr as f32,
-            text: raw_text,
-            spk: None,
-            voices: Vec::new(),
-            spk_review: false,
-        });
-        if !text.is_empty() {
-            segments.push(Segment {
-                s: *from as f32 / sr as f32,
-                e: *to as f32 / sr as f32,
-                text,
-                spk: None,
-                voices: Vec::new(),
-                spk_review: false,
-            });
-        }
-        draft.checkpoint(&serde_json::to_vec(&segments)?, &serde_json::to_vec(&raw_segments)?)?;
-
-        // Модель только что работала — сдвигаем счётчик простоя.
-        *app.state::<crate::AppState>().last_used.lock().unwrap() = std::time::Instant::now();
-
-        let pct = (((index + 1) * 100) / ranges.len().max(1)).min(100) as u8;
+    let progress = |pct| {
         let changed = state.progress.lock().unwrap().insert(id, pct) != Some(pct);
         if changed {
             notify(app);
         }
-    }
+    };
+    let mut segments = Vec::new();
+    let mut raw_segments = Vec::new();
+    let mut checkpoint = |rows: Vec<TimedText>| -> Result<()> {
+        for (s, e, raw_text) in rows {
+            let text = cleanup::clean(&raw_text);
+            let raw = Segment {
+                s, e, text: raw_text, spk: None, voices: Vec::new(), spk_review: false,
+            };
+            if !text.is_empty() {
+                segments.push(Segment { text, ..raw.clone() });
+            }
+            raw_segments.push(raw);
+        }
+        draft.checkpoint(&serde_json::to_vec(&segments)?, &serde_json::to_vec(&raw_segments)?)?;
+        Ok(())
+    };
 
-    if cancelled() {
+    if crate::using_v4(app) {
+        #[cfg(feature = "gigaam-v4")]
+        {
+            let mut session = crate::gigaam_v4::Session::open_installed(app)?;
+            v4::transcribe(&mut session, &mut wav, &cancelled, &progress, &mut checkpoint)?;
+        }
+    } else {
+        crate::load_selected_gguf(app)?;
+        let app_state = app.state::<crate::AppState>();
+        let engine = &app_state.engine;
         engine.clear_cancel();
+        *state.gguf_transcription.lock().unwrap() = Some(id);
+        let result = transcribe_gguf(engine, &mut wav, &cancelled, &progress, &mut checkpoint);
+        *state.gguf_transcription.lock().unwrap() = None;
+        engine.clear_cancel();
+        *app_state.last_used.lock().unwrap() = std::time::Instant::now();
+        result?;
+    }
+    if cancelled() {
         return Ok(());
     }
     if segments.is_empty() {
@@ -1525,6 +1451,83 @@ fn transcribe_job(app: &AppHandle, id: i64) -> Result<()> {
     }
 
     save_meta(app, id, &meta);
+    Ok(())
+}
+
+type TimedText = (f32, f32, String);
+
+fn transcribe_gguf(
+    engine: &crate::engine::Engine,
+    wav: &mut WavReader,
+    cancelled: &dyn Fn() -> bool,
+    progress: &dyn Fn(u8),
+    checkpoint: &mut dyn FnMut(Vec<TimedText>) -> Result<()>,
+) -> Result<()> {
+    let total = wav.total_samples;
+    let frame = segmenter::frame_samples(SAMPLE_RATE);
+    // Первый проход: энергии кадров всего файла. Для двух часов это 360
+    // тысяч float — копейки по сравнению с самим звуком.
+    let frames = (total / frame as u64) as usize;
+    let mut loud = Vec::with_capacity(frames);
+    let block = frame * 500;
+    let mut offset = 0u64;
+    while loud.len() < frames {
+        if cancelled() {
+            return Ok(());
+        }
+        let pcm = wav.read(offset, block)?;
+        if pcm.is_empty() {
+            break;
+        }
+        let mut o = 0usize;
+        while o + frame <= pcm.len() && loud.len() < frames {
+            loud.push(segmenter::frame_energy(&pcm, o, frame));
+            o += frame;
+        }
+        offset += o as u64;
+    }
+
+    let max_single = (segmenter::MAX_SEGMENT_SEC * SAMPLE_RATE as f32) as u64;
+    let cuts = if total <= max_single {
+        Vec::new()
+    } else {
+        segmenter::cut_frames(&loud)
+    };
+    let mut bounds = vec![0u64];
+    bounds.extend(cuts.iter().map(|&c| c as u64 * frame as u64));
+    bounds.push(frames as u64 * frame as u64);
+    let ranges: Vec<(u64, u64)> = bounds
+        .windows(2)
+        .map(|w| (w[0], w[1].min(total)))
+        .filter(|(a, b)| b.saturating_sub(*a) > (frame * 5) as u64)
+        .collect();
+
+    for (index, (from, to)) in ranges.iter().enumerate() {
+        if cancelled() {
+            return Ok(());
+        }
+        let pcm = wav.read(*from, (*to - *from) as usize)?;
+        // Брошенный по отмене кусок возвращает ошибку — это не поломка, а
+        // ровно то, чего просил человек.
+        let raw_text = match engine.transcribe_segment(&pcm) {
+            Ok(text) => text,
+            Err(e) => {
+                if cancelled() {
+                    return Ok(());
+                }
+                return Err(e);
+            }
+        };
+        if cancelled() {
+            return Ok(());
+        }
+        checkpoint(vec![(
+            *from as f32 / SAMPLE_RATE as f32,
+            *to as f32 / SAMPLE_RATE as f32,
+            raw_text,
+        )])?;
+        progress((((index + 1) * 100) / ranges.len().max(1)).min(100) as u8);
+    }
     Ok(())
 }
 
@@ -1920,7 +1923,7 @@ pub fn diarize(app: &AppHandle, id: i64, num_speakers: i32) {
     state.progress.lock().unwrap().insert(id, 0);
     state.phase.lock().unwrap().insert(
         id,
-        if crate::diarize::models_ready(app) {
+        if crate::diarize::ready_for(app, num_speakers) {
             "diarizing"
         } else {
             "downloading"
@@ -1971,7 +1974,7 @@ fn diarize_job(app: &AppHandle, id: i64, num_speakers: i32) -> Result<usize> {
         }
     };
 
-    if !crate::diarize::models_ready(app) {
+    if !crate::diarize::ready_for(app, num_speakers) {
         crate::diarize::download(app, &report, &cancelled)?;
         state.phase.lock().unwrap().insert(id, "diarizing");
         report(0);
@@ -2145,15 +2148,17 @@ fn keep_or_drop_source(app: &AppHandle, file: &Path, title: &str) {
 /// Остановить работу над встречей: загрузку, импорт, расшифровку.
 pub fn cancel(app: &AppHandle, id: i64) {
     let state = app.state::<MeetingState>();
-    let phase = state.phase.lock().unwrap().get(&id).copied();
     if let Some(flag) = state.cancel.lock().unwrap().get(&id) {
         flag.store(true, Ordering::Relaxed);
     }
     // Кусок в двадцать четыре секунды на медленной машине считается минуту, и
     // всё это время флага никто не видит. Движку говорим отдельно — он
     // бросает работу между шагами декодера.
-    if phase == Some("transcribing") {
-        app.state::<crate::AppState>().engine.request_cancel();
+    {
+        let active = state.gguf_transcription.lock().unwrap();
+        if *active == Some(id) {
+            app.state::<crate::AppState>().engine.request_cancel();
+        }
     }
     notify(app);
 }

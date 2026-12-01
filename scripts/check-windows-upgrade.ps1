@@ -37,7 +37,13 @@ if ($ExpectedSha256 -and $candidateSetupHash -ne $ExpectedSha256) { throw 'Unexp
 $version = (Get-Content -LiteralPath (Join-Path $desktop 'tauri.conf.json') -Raw | ConvertFrom-Json).version
 if ([version]$version -le [version]'1.1.1') { throw 'The upgrade candidate must be newer than 1.1.1.' }
 # Test against the latest published Windows installer older than the candidate.
-$baseline = if ([version]$version -gt [version]'1.2.0') {
+$baseline = if ([version]$version -gt [version]'1.2.1') {
+    @{
+        version = '1.2.1'
+        setup = '66e96cd8f23e9834e396dbe80d7f3b45aca3f2de080a0e306c476a7e0fef9ca8'
+        exe = '835ca7d1ec765500d3b9be28b3d9c4002423f2de23076dc0d0f6c189ddd112e9'
+    }
+} elseif ([version]$version -gt [version]'1.2.0') {
     @{
         version = '1.2.0'
         setup = 'd79a4e0ce36fef6d3844a2a4d84110a234cdbd3cafae7ad11e1f7988771be435'
@@ -119,6 +125,13 @@ foreach ($name in $payloadHashes.Keys) {
 }
 foreach ($file in $fixtures.Keys) {
     if ((Get-Sha256 (Join-Path $profile $file)) -ne $before[$file]) { throw "Installer changed $file" }
+}
+
+if ([version]$version -ge [version]'1.3.0') {
+    $speechCheck = Join-Path $PSScriptRoot 'check-desktop-speech.py'
+    $options = if ($CandidateDirectory) { @() } else { @('--test-gigaam') }
+    & python $speechCheck --installed $installation @options
+    if ($LASTEXITCODE -ne 0) { throw 'Speech inference failed after the upgrade.' }
 }
 
 # Launch the installed binary in its own directory to catch missing dependencies.

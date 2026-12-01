@@ -255,6 +255,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showWhatsNew(lastSeenCode: Int) {
         val history = listOf(
+            Triple(52, "1.3.0", R.string.whatsnew_body_130),
             Triple(51, "1.2.1", R.string.whatsnew_body_121),
             Triple(50, "1.2.0", R.string.whatsnew_body_120),
             Triple(49, "1.1.1", R.string.whatsnew_body_111),
@@ -1119,7 +1120,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun usingGigaAmV4() = LiveDictation.enabled(this) && GigaAmV4Models.hasBundle(this)
+    private fun usingGigaAmV4() = LiveDictation.enabled(this)
 
     /**
      * Быстрая смена модели прямо с экрана диктовки: скачанных обычно две-три,
@@ -1160,11 +1161,7 @@ class MainActivity : AppCompatActivity() {
             if (filename == GigaAmV4Models.ID) {
                 selectGigaAmV4()
             } else {
-                AppPrefs.setGigaAmV4Dictation(this, false)
-                ModelStore.setActive(this, filename)
-                prepareEngine()
-                refreshModels()
-                renderDrawerFoot()
+                selectCatalogModel(filename)
             }
         }
     }
@@ -2166,7 +2163,8 @@ class MainActivity : AppCompatActivity() {
         val view = layoutInflater.inflate(R.layout.sheet_speakers, null)
         view.findViewById<TextView>(R.id.sheetHint).apply {
             visibility = View.VISIBLE
-            text = (if (Diarizer.modelsReady(this@MainActivity)) "" else text.toString() + "\n\n") + getString(R.string.speaker_rerun_hint)
+            val hint = if (BuildConfig.NEMOTRON_DIARIZATION) R.string.diarize_manual_download_hint else R.string.diarize_download_hint
+            text = (if (Diarizer.modelsReady(this@MainActivity)) "" else getString(hint) + "\n\n") + getString(R.string.speaker_rerun_hint)
         }
 
         val box = view.findViewById<LinearLayout>(R.id.sheetOptions)
@@ -2181,7 +2179,9 @@ class MainActivity : AppCompatActivity() {
         for ((title, count) in options) {
             val row = layoutInflater
                 .inflate(R.layout.item_sheet_option, box, false) as TextView
-            row.setText(title)
+            row.text = if (count == 0 && BuildConfig.NEMOTRON_DIARIZATION) {
+                getString(title) + " · NVIDIA Nemotron 3"
+            } else getString(title)
             row.setOnClickListener {
                 sheet.dismiss()
                 MeetingService.diarize(this, id, count)
@@ -2905,15 +2905,9 @@ class MainActivity : AppCompatActivity() {
             val pcm = withContext(Dispatchers.IO) {
                 WavReader(file).use { it.read(0, it.totalSamples.toInt()) }
             }
-            val ready = Engine.ensureLoaded(this@MainActivity)
-            val text = if (!ready) "" else withContext(Dispatchers.Default) {
-                Engine.transcribe(
-                    pcm,
-                    AudioRecorder.SAMPLE_RATE,
-                    AppPrefs.removeFillers(this@MainActivity),
-                )
-            }
-            Engine.scheduleUnload(this@MainActivity)
+            val recognized = LiveDictation.recognize(this@MainActivity, pcm, null)
+            val ready = recognized.modelReady
+            val text = recognized.text
             bar.dismiss()
             if (text.isBlank()) {
                 Snackbar.make(
@@ -2951,9 +2945,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupModels() {
         models = ModelAdapter(::onModelTapped, { _, file ->
             // Переключение обычной модели прямо из списка, без окна загрузки.
-            ModelStore.setActive(this, file.filename)
-            refreshModels()
-            prepareEngine()
+            selectCatalogModel(file.filename)
         }, ::onStreamingModelAction)
         ui.pageModels.modelList.layoutManager = LinearLayoutManager(this)
         ui.pageModels.modelList.adapter = models
@@ -3059,7 +3051,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshModels() {
         val downloaded = ModelStore.downloadedFilenames(this)
-        val active = ModelStore.activeFilename(this)
+        val active = if (usingGigaAmV4()) null else ModelStore.activeFilename(this)
         var shown = catalog
         val needle = modelQuery.trim().lowercase()
         if (needle.isNotEmpty()) {
@@ -3082,7 +3074,7 @@ class MainActivity : AppCompatActivity() {
             if (onlyDownloaded && !installed) null else ModelAdapter.StreamingRow(
                 bytes = GigaAmV4Models.sizeBytes(this),
                 downloaded = installed,
-                active = installed && LiveDictation.enabled(this),
+                active = installed && AppPrefs.gigaAmV4Dictation(this),
                 progress = streamingProgress,
             )
         } else null
@@ -3107,6 +3099,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun canShowGigaAmV4() = BuildConfig.GIGAAM_V4_STREAMING &&
         (languageFilter == null || languageFilter == "ru" || languageFilter == "en")
+
+    private fun selectCatalogModel(filename: String) {
+        ModelStore.setActive(this, filename)
+        AppPrefs.setGigaAmV4Dictation(this, false)
+        prepareEngine()
+        refreshModels()
+        renderDrawerFoot()
+    }
 
     private fun selectGigaAmV4() {
         AppPrefs.setGigaAmV4Dictation(this, true)
@@ -3197,7 +3197,7 @@ class MainActivity : AppCompatActivity() {
             quantRows.clear()
 
             val downloaded = ModelStore.downloadedFilenames(this)
-            val active = ModelStore.activeFilename(this)
+            val active = if (usingGigaAmV4()) null else ModelStore.activeFilename(this)
 
             for (file in model.files) {
                 val row = layoutInflater.inflate(R.layout.item_quant, list, false)
@@ -3258,9 +3258,7 @@ class MainActivity : AppCompatActivity() {
                 // Тап по самой строке берёт уже скачанную версию в работу.
                 row.setOnClickListener {
                     if (!isHere || isActive) return@setOnClickListener
-                    ModelStore.setActive(this, file.filename)
-                    refreshModels()
-                    prepareEngine()
+                    selectCatalogModel(file.filename)
                     render()
                 }
 

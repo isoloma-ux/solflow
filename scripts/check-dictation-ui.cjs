@@ -16,11 +16,17 @@ const fs = require('node:fs');
       page.on('pageerror', e => errors.push(e.message));
       await page.route(/^https?:/, route => route.abort());
       await page.addInitScript(({ language }) => {
+        if (window !== window.top) return;
         localStorage.setItem('introSeen', '1');
         localStorage.setItem('whatsnewSeen', '0.9.7-3');
         localStorage.setItem('solflow-lang', language);
         const listeners = {};
         window.testCalls = [];
+        const standard = { id: 'v3', filename: 'v3.gguf', name: 'GigaAM v3', downloaded: true,
+          active: true, language_codes: ['ru'], languages: 'Russian', language_count: 1,
+          accuracy: 69, speed: 90, description: 'Russian', size_bytes: 272151136 };
+        let models = [standard, { ...standard, id: 'v3:Q4', filename: 'v3-q4.gguf', name: 'GigaAM v3 Q4', active: false }];
+        const v4 = { installed: false, enabled: false, bytes: 251721998 };
         const settings = { language, theme: 'dark', coherent_dictation: false, history_limit: 50 };
         const source = 'Я хочу понять. Насколько это удобно.';
         let entries = [{ at: 1234567890000, text: source, audio: false }];
@@ -37,7 +43,18 @@ const fs = require('node:fs');
               case 'check_update': return { current: '0.9.7', latest: '0.9.7' };
               case 'os_name': return 'macOS';
               case 'machine_chip': return 'Apple Silicon';
-              case 'list_models': case 'list_languages': case 'meetings_list':
+              case 'list_models': return structuredClone(models);
+              case 'gigaam_v4_status': return {...v4};
+              case 'gigaam_v4_download': v4.installed = true; return;
+              case 'gigaam_v4_enable': v4.enabled = args.enabled; return {...v4};
+              case 'set_active_model':
+                v4.enabled = false;
+                models.forEach(m => { m.active = m.filename === args.filename; });
+                return;
+              case 'delete_model':
+                models = models.filter(m => m.filename !== args.filename);
+                emit('solflow-models'); return;
+              case 'list_languages': case 'meetings_list': case 'trash_list':
               case 'projects_list': case 'list_input_devices': return [];
               case 'history_list': return entries;
               case 'history_format':
@@ -53,6 +70,24 @@ const fs = require('node:fs');
         };
       }, { language });
       await page.goto(pathToFileURL(path.resolve(__dirname, '../desktop/ui/index.html')).href);
+      await page.locator('[data-page="models"]').click();
+      const v4Button = page.locator('[data-model="gigaam-v4-streaming"] button');
+      const ordinary = page.locator('[data-model="v3"]');
+      await v4Button.click();
+      await page.locator('[data-model="gigaam-v4-streaming"] button.active-mark').waitFor();
+      assert.match(await page.locator('#modelPilot .model-meta').textContent(), language === 'ru' ? /встречи и аудиофайлы/ : /meetings and audio files/);
+      assert(await ordinary.locator('.model-remove').isVisible());
+      await ordinary.locator('.pill-inset').click();
+      await ordinary.locator('button.active-mark').waitFor();
+      assert.equal(await ordinary.locator('.model-remove').count(), 0);
+      await page.locator('#modelPick').click();
+      await page.locator('#modelPickMenu button').filter({hasText: 'GigaAM v4'}).click();
+      await page.locator('[data-model="v3:Q4"] .model-remove').click();
+      await ordinary.locator('.model-remove').click();
+      await ordinary.waitFor({state: 'detached'});
+      assert.equal(await page.locator('#modelPickName').textContent(), 'GigaAM v4');
+      assert.equal(await page.locator('#modelPickMenu button').count(), 1);
+      assert.deepEqual(await page.evaluate(() => testCalls.filter(([cmd]) => cmd === 'delete_model').map(([, args]) => args.filename)), ['v3-q4.gguf', 'v3.gguf']);
       await page.locator('[data-page="settings"]').click();
       await page.locator('#coherentDictation').scrollIntoViewIfNeeded();
       await page.locator('#coherentDictation').click();

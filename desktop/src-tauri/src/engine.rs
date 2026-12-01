@@ -46,13 +46,17 @@ impl Engine {
         }
     }
 
-    /// Первый .gguf из папки моделей приложения.
+    /// The summary model shares this directory with ordinary speech models.
     pub fn find_model(models_dir: &PathBuf) -> Option<PathBuf> {
         std::fs::read_dir(models_dir)
             .ok()?
             .filter_map(|e| e.ok())
             .map(|e| e.path())
-            .find(|p| p.extension().map(|e| e == "gguf").unwrap_or(false))
+            .find(|p| {
+                p.extension().is_some_and(|e| e == "gguf")
+                    && p.file_name().is_some_and(|n| n != crate::models::SUMMARY_MODEL_FILE)
+                    && p.is_file()
+            })
     }
 
     /// [use_gpu] — пробовать ли видеокарту. Auto берёт лучшее из того, что

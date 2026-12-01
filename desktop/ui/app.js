@@ -29,7 +29,7 @@ translateDocument();
 const IS_MAC = navigator.userAgent.includes("Mac");
 
 const statusText = {
-  no_model: t("Модель не найдена — положите .gguf в папку моделей"),
+  no_model: t("Выберите модель в разделе «Модели»."),
   loading: t("Загружаю модель в память"),
   ready: t("Готово. Нажмите кнопку или сочетание"),
   recording: t("Идет запись"),
@@ -131,24 +131,22 @@ listen("solflow-gigaam-partial", (e) => {
 });
 
 const GIGAAM_V4_NAME = "GigaAM v4";
+const GIGAAM_V4_ID = "gigaam-v4-streaming";
 let gigaamV4 = null;
-let gigaamV4Busy = false;
+let selectingModel = false;
 let gigaamV4Progress = null;
 let gigaamV4Error = "";
 
 function renderGigaamV4(state) {
   gigaamV4 = state;
   el("gigaamV4Row").hidden = !state;
-  if (!state) return;
-  el("gigaamV4Status").textContent = gigaamV4Error || (gigaamV4Progress !== null
-    ? `${gigaamV4Progress}%`
-    : state.installed
-      ? t(state.enabled ? "Включено" : "Выключено")
+  if (state) {
+    el("gigaamV4Status").textContent = gigaamV4Error || (gigaamV4Progress !== null
+      ? `${gigaamV4Progress}%`
       : sizeLabel(state.bytes));
-  el("gigaamV4Action").disabled = gigaamV4Busy;
-  el("gigaamV4Action").textContent = t(state.installed
-    ? (state.enabled ? "Выключить" : "Включить")
-    : "Скачать");
+    el("gigaamV4Action").disabled = selectingModel || state.enabled;
+    el("gigaamV4Action").textContent = t(state.enabled ? "Активна" : state.installed ? "Выбрать" : "Скачать и выбрать");
+  }
   renderModels();
   renderModelPick();
 }
@@ -161,28 +159,40 @@ listen("solflow-gigaam-download", ({ payload }) => {
   if (bar) bar.style.width = `${payload}%`;
 });
 
-async function changeGigaamV4(enabled = !gigaamV4?.enabled) {
-  if (!gigaamV4 || gigaamV4Busy) return;
-  gigaamV4Busy = true;
+function modelError(error) {
+  const message = t("Не вышло: {0}", String(error));
+  el("modelActionError").hidden = false;
+  el("modelActionError").textContent = el("sidebarStatus").textContent = message;
+  return message;
+}
+
+async function selectSpeechModel(model) {
+  if (selectingModel) return;
+  const isV4 = model.id === GIGAAM_V4_ID;
+  selectingModel = true;
+  el("modelActionError").hidden = true;
   gigaamV4Error = "";
-  if (!gigaamV4.installed) gigaamV4Progress = 0;
+  if (isV4 && !model.downloaded) gigaamV4Progress = 0;
   renderGigaamV4(gigaamV4);
   try {
-    if (!gigaamV4.installed) {
-      await invoke("gigaam_v4_download");
-      gigaamV4 = await invoke("gigaam_v4_status");
+    if (isV4) {
+      if (!model.downloaded) await invoke("gigaam_v4_download");
+      gigaamV4 = await invoke("gigaam_v4_enable", { enabled: true });
     } else {
-      gigaamV4 = await invoke("gigaam_v4_enable", { enabled });
+      await invoke("set_active_model", { filename: model.filename });
+      if (gigaamV4) gigaamV4 = await invoke("gigaam_v4_status");
     }
+    await refreshModels();
   } catch (error) {
-    gigaamV4Error = t("Не вышло: {0}", String(error));
+    const message = modelError(error);
+    if (isV4) gigaamV4Error = message;
   } finally {
     gigaamV4Progress = null;
-    gigaamV4Busy = false;
+    selectingModel = false;
     renderGigaamV4(gigaamV4);
   }
 }
-el("gigaamV4Action").addEventListener("click", () => changeGigaamV4());
+el("gigaamV4Action").addEventListener("click", () => selectSpeechModel(gigaamV4Model()));
 listen("solflow-history", () => {
   if (page === "history") refreshHistory();
   el("historyHint").textContent = HISTORY_HINT;
@@ -300,7 +310,7 @@ function bestMulti(rows, code) {
  */
 function modelAdvice(rows) {
   if (gigaamV4 && (languageFilter === null || languageFilter === "ru" || languageFilter === "en")) {
-    return t("Для диктовки на русском и английском выберите GigaAM v4. Она распознаёт речь во время записи. Для встреч и аудиофайлов выберите модель по языку записи.");
+    return t("Выбирайте модель по языку записи. Для русского и английского подойдёт GigaAM v4.");
   }
   if (languageFilter) {
     const own = bestFor(rows, languageFilter);
@@ -364,10 +374,9 @@ function pickTop(shown) {
 function gigaamV4Model() {
   if (!gigaamV4) return null;
   return {
-    id: "gigaam-v4-streaming",
-    liveDictation: true,
+    id: GIGAAM_V4_ID,
     name: GIGAAM_V4_NAME,
-    description: t("Потоковая диктовка на русском и английском. Для встреч и аудиофайлов используется выбранная обычная модель."),
+    description: t("Диктовка, встречи и аудиофайлы на русском и английском."),
     note: gigaamV4Error,
     languages: [languageName("ru"), languageName("en")].join(", "),
     language_codes: ["ru", "en"],
@@ -397,7 +406,7 @@ function renderModels() {
   const liveBox = el("modelPilot");
   liveBox.replaceChildren();
   if (liveModel && matchesModelFilters(liveModel, needle)) {
-    liveBox.appendChild(modelRow(liveModel, t("Диктовка")));
+    liveBox.appendChild(modelRow(liveModel));
   }
   let shown = modelRows.filter(m => matchesModelFilters(m, needle));
 
@@ -438,12 +447,14 @@ function modelRow(m, label) {
   const row = document.createElement("div");
   row.className = "model";
   row.dataset.model = m.id;
+  const isV4 = m.id === GIGAAM_V4_ID;
+  const active = m.active && (isV4 || !gigaamV4?.enabled);
 
   const text = document.createElement("div");
   text.className = "model-text";
   const name = document.createElement("p");
   name.className = "model-name";
-  if (m.active) {
+  if (active) {
     const dot = document.createElement("span");
     dot.className = "bullet";
     name.appendChild(dot);
@@ -481,35 +492,32 @@ function modelRow(m, label) {
 
   const button = document.createElement("button");
   button.className = "pill-inset compact";
-  if (m.liveDictation) {
-    button.textContent = t(m.active ? "Активна" : m.downloaded ? "Включить" : "Скачать");
-    button.classList.toggle("active-mark", m.active);
-    button.disabled = gigaamV4Busy || m.active;
-    button.onclick = () => changeGigaamV4(true);
-    row.appendChild(button);
-    return row;
-  }
-  if (m.progress !== null && m.progress !== undefined) {
+  if (!isV4 && m.progress !== null && m.progress !== undefined) {
     button.textContent = t("Отмена");
     button.onclick = () => invoke("cancel_model", { filename: m.filename });
-  } else if (m.active) {
-    button.textContent = t(gigaamV4?.enabled ? "Обычная модель" : "Активна");
-    button.classList.toggle("active-mark", !gigaamV4?.enabled);
+  } else if (active) {
+    button.textContent = t("Активна");
+    button.classList.add("active-mark");
     button.disabled = true;
-  } else if (m.downloaded) {
-    button.textContent = t("Выбрать");
-    button.onclick = () => invoke("set_active_model", { filename: m.filename });
+  } else if (m.downloaded || isV4) {
+    button.textContent = t(m.downloaded ? "Выбрать" : "Скачать и выбрать");
+    button.disabled = selectingModel;
+    button.onclick = () => selectSpeechModel(m);
   } else {
     button.textContent = t("Скачать");
     button.onclick = () => invoke("download_model", { id: m.id });
   }
   row.appendChild(button);
 
-  if (m.downloaded && !m.active) {
+  if (m.downloaded && !active && !isV4) {
     const remove = document.createElement("button");
     remove.className = "model-remove";
     remove.textContent = t("Удалить");
-    remove.onclick = () => invoke("delete_model", { filename: m.filename });
+    remove.disabled = selectingModel;
+    remove.onclick = () => {
+      el("modelActionError").hidden = true;
+      invoke("delete_model", { filename: m.filename }).catch(modelError);
+    };
     row.appendChild(remove);
   }
   return row;
@@ -579,13 +587,7 @@ function renderModelPick() {
     row.append(dot, name, size);
     row.onclick = async () => {
       menu.hidden = true;
-      if (m.id === active?.id || gigaamV4Busy) return;
-      if (m.liveDictation) {
-        await changeGigaamV4(true);
-      } else {
-        if (!m.active) await invoke("set_active_model", { filename: m.filename });
-        if (gigaamV4?.enabled) await changeGigaamV4(false);
-      }
+      if (m.id !== active?.id) await selectSpeechModel(m);
     };
     menu.appendChild(row);
   }
@@ -730,6 +732,7 @@ listen("solflow-models", refreshModels);
 // по ней работает возврат двухпальцевым свайпом вправо на трекпаде.
 
 const PAGES = ["dictation", "history", "meetings", "models", "settings", "about", "trash"];
+const defaultEngineCredits = el("engineCredits").textContent;
 let page = "dictation";
 const backStack = [];
 
@@ -752,6 +755,11 @@ function showPage(name, fromHistory = false) {
   if (name === "settings") refreshSettings(true);
   if (name === "about") {
     document.querySelector('.nav-item[data-page="about"]')?.classList.remove("has-news");
+    invoke("diarize_status").then(([, , nemotron]) => {
+      el("engineCredits").textContent = nemotron
+        ? defaultEngineCredits.replace("sherpa-onnx", "NVIDIA Nemotron 3 / sherpa-onnx")
+        : defaultEngineCredits;
+    }).catch(console.warn);
     if (pendingUpdate) markUpdate(pendingUpdate);
     else checkUpdate(false);
   }
@@ -3020,12 +3028,15 @@ el("meetSpeakers").addEventListener("click", async (e) => {
   const menu = el("speakersMenu");
   menu.hidden = !menu.hidden;
   if (menu.hidden) return;
-  // Первая диаризация тянет модель голосов — предупреждаем о докачке.
-  const [ready, mb] = await invoke("diarize_status");
-  el("speakersHint").textContent = ready
-    ? t("Разбор идет на этом компьютере")
-    : t("Первый раз докачает модель голосов, {0} МБ", mb);
-  el("speakersHint").textContent += " " + t("Повторный разбор создаёт новую нумерацию голосов. Прежние имена и разметка сохранятся в резерве.");
+  const [manualReady, mb, nemotron] = await invoke("diarize_status");
+  el("speakersAutoModel").hidden = !nemotron;
+  el("speakersAutoRange").hidden = !nemotron;
+  const manualHint = el("speakersManualHint");
+  manualHint.hidden = !nemotron;
+  const downloadHint = t("Первый раз докачает модель голосов, {0} МБ", mb);
+  manualHint.textContent = manualReady ? "CAM++" : `CAM++ · ${downloadHint}`;
+  const hint = nemotron || manualReady ? t("Разбор идет на этом компьютере") : downloadHint;
+  el("speakersHint").textContent = hint + " " + t("Повторный разбор создаёт новую нумерацию голосов. Прежние имена и разметка сохранятся в резерве.");
 });
 
 el("speakersMenu").addEventListener("click", (e) => {

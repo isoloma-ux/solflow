@@ -1,5 +1,5 @@
-//! Experimental live dictation. Each capture owns an independent recognizer
-//! stream. The meeting engine and the GGUF model catalogue remain independent.
+//! GigaAM v4 recognition for dictation, meetings and saved audio. Each job
+//! owns its recognizer and stream on the worker thread that created them.
 use crate::{audio::CapturedAudio, net, transcript_store, AppState};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -129,23 +129,24 @@ fn download(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn write_enabled(app: &AppHandle, enabled: bool) -> Result<()> {
+    let root = root(app)?;
+    std::fs::create_dir_all(&root)?;
+    Ok(transcript_store::atomic_write(&root.join("enabled"), if enabled { b"on" } else { b"off" })?)
+}
+
 #[tauri::command]
-pub(crate) fn gigaam_v4_enable(app: AppHandle, enabled: bool) -> Result<Status, String> {
-    (|| -> Result<Status> {
-        let root = root(&app)?;
+pub(crate) async fn gigaam_v4_enable(app: AppHandle, enabled: bool) -> Result<Status, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::change_speech_choice(&app, || {
         if enabled && !status(&app)?.installed {
             bail!("Download GigaAM v4 first");
         }
-        std::fs::create_dir_all(&root)?;
-        transcript_store::atomic_write(
-            &root.join("enabled"),
-            if enabled { b"on" } else { b"off" },
-        )?;
-        let updated = status(&app)?;
-        crate::emit_state(&app, None);
-        Ok(updated)
-    })()
-    .map_err(|e| e.to_string())
+        if !enabled && crate::model_path(&app).is_some() {
+            crate::load_gguf_locked(&app)?;
+        }
+        write_enabled(&app, enabled)?;
+        status(&app)
+    })).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
 
 extern "C" {
@@ -158,14 +159,20 @@ extern "C" {
     fn sf_gigaam_v4_accept(session: *mut c_void, pcm: *const f32, count: i32, rate: i32) -> i32;
     fn sf_gigaam_v4_finish(session: *mut c_void) -> i32;
     fn sf_gigaam_v4_text(session: *mut c_void) -> *mut c_char;
+    fn sf_gigaam_v4_json(session: *mut c_void) -> *const c_char;
+    fn sf_gigaam_v4_free_json(json: *const c_char);
     fn sf_gigaam_v4_free_text(text: *mut c_char);
     fn sf_gigaam_v4_destroy(session: *mut c_void);
 }
 
-struct Session(NonNull<c_void>);
+pub(crate) struct Session(NonNull<c_void>);
 
 impl Session {
-    fn open(dir: &Path) -> Result<Self> {
+    pub(crate) fn open_installed(app: &AppHandle) -> Result<Self> {
+        Self::open(&installed(&root(app)?))
+    }
+
+    pub(crate) fn open(dir: &Path) -> Result<Self> {
         for asset in &package().files {
             if !verified(&dir.join(&asset.name), asset) {
                 bail!("GigaAM v4: invalid or missing {}", asset.name);
@@ -193,7 +200,7 @@ impl Session {
         ))
     }
 
-    fn accept(&mut self, pcm: &[f32], rate: usize) -> Result<()> {
+    pub(crate) fn accept(&mut self, pcm: &[f32], rate: usize) -> Result<()> {
         for samples in pcm.chunks(rate) {
             let success = unsafe {
                 sf_gigaam_v4_accept(
@@ -220,11 +227,40 @@ impl Session {
         Ok(value)
     }
 
-    fn finish(&mut self) -> Result<String> {
+    pub(crate) fn timed(&self) -> Result<Vec<(String, f32)>> {
+        #[derive(Deserialize)]
+        struct Timed {
+            tokens: Vec<String>,
+            timestamps: Vec<f32>,
+        }
+        let json = unsafe { sf_gigaam_v4_json(self.0.as_ptr()) };
+        if json.is_null() {
+            bail!("could not read GigaAM v4 timestamps");
+        }
+        let parsed = serde_json::from_slice::<Timed>(unsafe { CStr::from_ptr(json) }.to_bytes());
+        unsafe { sf_gigaam_v4_free_json(json) };
+        let result = parsed?;
+        if result.tokens.len() != result.timestamps.len() {
+            bail!("incomplete GigaAM v4 timestamps");
+        }
+        Ok(result.tokens.into_iter().zip(result.timestamps).collect())
+    }
+
+    fn finish_input(&mut self) -> Result<()> {
         if unsafe { sf_gigaam_v4_finish(self.0.as_ptr()) } == 0 {
             bail!("GigaAM v4 failed to finish decoding");
         }
+        Ok(())
+    }
+
+    pub(crate) fn finish(&mut self) -> Result<String> {
+        self.finish_input()?;
         self.text()
+    }
+
+    pub(crate) fn finish_timed(&mut self) -> Result<Vec<(String, f32)>> {
+        self.finish_input()?;
+        self.timed()
     }
 }
 
@@ -323,7 +359,12 @@ mod tests {
                 text = next;
             }
         }
-        let final_text = session.finish()?;
+        let times = session.finish_timed()?;
+        let final_text = session.text()?;
+        let joined: String = times.iter().map(|(piece, _)| piece.as_str()).collect();
+        assert_eq!(joined.trim(), final_text.trim());
+        assert!(times.windows(2).all(|pair| pair[0].1 <= pair[1].1));
+        assert!(times.first().unwrap().1 >= 0.0 && times.last().unwrap().1 < pcm.len() as f32 / 16_000.0);
         assert!(partials > 1, "no progressive text");
         assert!(final_text.contains("похвал") && final_text.contains("life was changing"));
         assert!(final_text.trim_end_matches('.').ends_with("someone"));

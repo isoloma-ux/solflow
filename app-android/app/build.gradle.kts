@@ -24,6 +24,16 @@ val gigaAmV4Sherpa = if (gigaAmV4) {
     stage
 } else null
 
+val nemotronStage = providers.gradleProperty("solflowNemotronAndroid")
+    .orElse(providers.environmentVariable("SOLFLOW_NEMOTRON_ANDROID")).orNull?.let { path ->
+        file(path).also { stage ->
+            require(stage.resolve("jniLibs/arm64-v8a/libsolflow_nemotron.so").isFile &&
+                    stage.resolve("assets/nemotron/Nemotron-3-Diarization.q8_0.gguf").length() == 107012128L) {
+                "Incomplete Android Nemotron stage: $stage"
+            }
+        }
+    }
+
 val gigaAmV4Assets = layout.buildDirectory.dir("generated/solflow-gigaam-v4-assets")
 if (gigaAmV4) {
     val copyManifest = tasks.register<Sync>("prepareGigaAmV4Assets") {
@@ -43,6 +53,10 @@ android {
         sourceSets.getByName("main").assets.srcDir(gigaAmV4Assets.get().asFile)
         sourceSets.getByName("main").jniLibs.setSrcDirs(listOf(gigaAmV4Sherpa))
     }
+    if (nemotronStage != null) {
+        sourceSets.getByName("main").assets.srcDir(nemotronStage.resolve("assets"))
+        sourceSets.getByName("main").jniLibs.srcDir(nemotronStage.resolve("jniLibs"))
+    }
     compileSdk = 36
     ndkVersion = "28.2.13676358"
 
@@ -54,9 +68,10 @@ android {
         // Версия общая для всех систем: релиз один на троих, и проверка
         // обновлений сравнивает номер с тегом. Раньше телефон жил своей
         // нумерацией (2.2) и потому считал 0.2.x старее себя.
-        versionCode = 51
-        versionName = "1.2.1"
+        versionCode = 52
+        versionName = "1.3.0"
         buildConfigField("boolean", "GIGAAM_V4_STREAMING", gigaAmV4.toString())
+        buildConfigField("boolean", "NEMOTRON_DIARIZATION", (nemotronStage != null).toString())
         buildConfigField("boolean", "GIGAAM_V4_PILOT", gigaAmV4Pilot.toString())
 
         ndk {
