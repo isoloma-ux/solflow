@@ -18,6 +18,7 @@ import javax.net.ssl.HttpsURLConnection
 import kotlin.coroutines.coroutineContext
 
 internal object GigaAmV4Models {
+    const val ID = "gigaam-v4-streaming"
     const val ENCODER = "v4_rnnt_640ms_stream_step.int8.onnx"
     const val DECODER = "v4_rnnt_640ms_e2e_decoder.onnx"
     const val JOINER = "v4_rnnt_640ms_e2e_joint.onnx"
@@ -67,6 +68,8 @@ internal object GigaAmV4Models {
         val manifest = manifest(context)
         manifest.hasFiles(manifest.directory(context))
     }.getOrDefault(false)
+
+    fun sizeBytes(context: Context): Long = manifest(context).files.sumOf { it.bytes }
 
     suspend fun verifiedDirectory(context: Context): File = withContext(Dispatchers.IO) {
         check(BuildConfig.GIGAAM_V4_STREAMING)

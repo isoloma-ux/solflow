@@ -46,6 +46,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.handy.voice.databinding.ActivityMainBinding
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -69,6 +70,8 @@ class MainActivity : AppCompatActivity() {
     private var languageFilter: String? = null
     private var modelQuery = ""
     private var onlyDownloaded = false
+    private var streamingDownload: Job? = null
+    private var streamingProgress: Int? = null
     private var stateJob: Job? = null
     private val quantRows = mutableMapOf<String, Pair<TextView, ProgressBar>>()
     private var quantRender: (() -> Unit)? = null
@@ -252,6 +255,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showWhatsNew(lastSeenCode: Int) {
         val history = listOf(
+            Triple(51, "1.2.1", R.string.whatsnew_body_121),
             Triple(50, "1.2.0", R.string.whatsnew_body_120),
             Triple(49, "1.1.1", R.string.whatsnew_body_111),
             Triple(48, "1.1.0", R.string.whatsnew_body_110),
@@ -643,7 +647,8 @@ class MainActivity : AppCompatActivity() {
      */
     private fun renderDrawerFoot() {
         val active = ModelStore.activeFilename(this)
-        val name = active?.let { Catalog.findByFilename(this, it)?.first?.name }
+        val name = if (usingGigaAmV4()) getString(R.string.gigaam_v4_model_name)
+            else active?.let { Catalog.findByFilename(this, it)?.first?.name }
         ui.drawerModel.text = name ?: getString(R.string.model_pick_empty)
         ui.drawerModel.setOnClickListener {
             ui.drawer.closeDrawers()
@@ -1081,8 +1086,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun prepareEngine() {
         if (recorder.isRecording || dictationInFlight) return
-        if (LiveDictation.enabled(this) && GigaAmV4Models.hasBundle(this)) {
-            ui.pageDictation.modelName.setText(R.string.gigaam_v4_dictation_title)
+        if (usingGigaAmV4()) {
+            ui.pageDictation.modelName.text = getString(R.string.gigaam_v4_model_name) + " ▾"
             ui.pageDictation.status.setText(R.string.ready)
             ui.pageDictation.record.isEnabled = hasMic()
             return
@@ -1114,21 +1119,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun usingGigaAmV4() = LiveDictation.enabled(this) && GigaAmV4Models.hasBundle(this)
+
     /**
      * Быстрая смена модели прямо с экрана диктовки: скачанных обычно две-три,
      * и уходить ради переключения в каталог — лишний путь.
      */
     private fun chooseModel() {
-        if (LiveDictation.enabled(this) && GigaAmV4Models.hasBundle(this)) {
-            startActivity(Intent(this, SettingsActivity::class.java))
-            return
-        }
         val rows = ModelStore.downloadedFilenames(this).map { filename ->
             val found = Catalog.findByFilename(this, filename)
             Triple(filename, found?.first?.name ?: filename, found?.second?.quant)
         }.sortedBy { it.second }
 
-        if (rows.isEmpty()) {
+        val streamingAvailable = GigaAmV4Models.hasBundle(this)
+        if (rows.isEmpty() && !streamingAvailable) {
             Snackbar.make(ui.root, R.string.model_pick_empty_hint, Snackbar.LENGTH_LONG)
                 .setAction(R.string.tab_models) { show(Page.MODELS) }
                 .show()
@@ -1138,22 +1142,30 @@ class MainActivity : AppCompatActivity() {
         // Одинаковые названия различаем квантованием: у одной модели можно
         // держать несколько версий разом.
         val twice = rows.groupBy { it.second }.filterValues { it.size > 1 }.keys
-        val options = rows.map { (filename, name, quant) ->
-            filename to if (name in twice && quant != null) "$name · $quant" else name
+        val options = buildList {
+            if (streamingAvailable) add(GigaAmV4Models.ID to getString(R.string.gigaam_v4_model_name))
+            for ((filename, name, quant) in rows) {
+                add(filename to if (name in twice && quant != null) "$name · $quant" else name)
+            }
         }
+        val selected = if (usingGigaAmV4()) GigaAmV4Models.ID else ModelStore.activeFilename(this)
 
         optionSheet(
             getString(R.string.model_pick),
             options,
-            ModelStore.activeFilename(this),
+            selected,
             hint = if (options.size > 1) null else getString(R.string.model_pick_hint),
         ) { filename ->
-            if (filename == ModelStore.activeFilename(this)) return@optionSheet
-            ModelStore.setActive(this, filename)
-            // Движок подхватит новую модель сам: prepareEngine видит, что
-            // загружена другая, и переставляет её.
-            prepareEngine()
-            refreshModels()
+            if (filename == selected) return@optionSheet
+            if (filename == GigaAmV4Models.ID) {
+                selectGigaAmV4()
+            } else {
+                AppPrefs.setGigaAmV4Dictation(this, false)
+                ModelStore.setActive(this, filename)
+                prepareEngine()
+                refreshModels()
+                renderDrawerFoot()
+            }
         }
     }
 
@@ -2937,12 +2949,12 @@ class MainActivity : AppCompatActivity() {
     // --- каталог моделей --------------------------------------------------
 
     private fun setupModels() {
-        models = ModelAdapter(::onModelTapped) { _, file ->
-            // Переключение версии прямо из списка, без окна загрузки.
+        models = ModelAdapter(::onModelTapped, { _, file ->
+            // Переключение обычной модели прямо из списка, без окна загрузки.
             ModelStore.setActive(this, file.filename)
             refreshModels()
             prepareEngine()
-        }
+        }, ::onStreamingModelAction)
         ui.pageModels.modelList.layoutManager = LinearLayoutManager(this)
         ui.pageModels.modelList.adapter = models
 
@@ -3060,6 +3072,20 @@ class MainActivity : AppCompatActivity() {
         if (onlyDownloaded) {
             shown = shown.filter { m -> m.files.any { it.filename in downloaded } }
         }
+        val streaming = if (canShowGigaAmV4() && (needle.isEmpty() || listOf(
+                getString(R.string.gigaam_v4_model_name),
+                getString(R.string.gigaam_v4_languages),
+                getString(R.string.gigaam_v4_model_description),
+                "гигаам v4",
+            ).any { it.contains(needle, ignoreCase = true) })) {
+            val installed = GigaAmV4Models.hasBundle(this)
+            if (onlyDownloaded && !installed) null else ModelAdapter.StreamingRow(
+                bytes = GigaAmV4Models.sizeBytes(this),
+                downloaded = installed,
+                active = installed && LiveDictation.enabled(this),
+                progress = streamingProgress,
+            )
+        } else null
 
         // Когда выбран конкретный язык, одноязычные модели идут первыми:
         // обученные на одном языке точнее многоязычных на нём, хотя их общий
@@ -3075,7 +3101,49 @@ class MainActivity : AppCompatActivity() {
             ),
             downloaded,
             active,
+            streaming,
         )
+    }
+
+    private fun canShowGigaAmV4() = BuildConfig.GIGAAM_V4_STREAMING &&
+        (languageFilter == null || languageFilter == "ru" || languageFilter == "en")
+
+    private fun selectGigaAmV4() {
+        AppPrefs.setGigaAmV4Dictation(this, true)
+        prepareEngine()
+        refreshModels()
+        renderDrawerFoot()
+    }
+
+    private fun onStreamingModelAction() {
+        if (streamingProgress != null) {
+            streamingDownload?.cancel()
+            return
+        }
+        if (GigaAmV4Models.hasBundle(this)) {
+            selectGigaAmV4()
+            return
+        }
+        streamingProgress = 0
+        refreshModels()
+        streamingDownload = lifecycleScope.launch {
+            try {
+                GigaAmV4Models.download(this@MainActivity) { percent ->
+                    withContext(Dispatchers.Main) {
+                        streamingProgress = percent
+                        refreshModels()
+                    }
+                }
+                selectGigaAmV4()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Snackbar.make(ui.root, R.string.gigaam_v4_download_failed, Snackbar.LENGTH_LONG).show()
+            } finally {
+                streamingProgress = null
+                refreshModels()
+            }
+        }
     }
 
     /**
@@ -3087,6 +3155,10 @@ class MainActivity : AppCompatActivity() {
      * модель с «90», обученная на английском.
      */
     private fun showModelAdvice() {
+        if (canShowGigaAmV4()) {
+            ui.pageModels.modelAdvice.setText(R.string.gigaam_v4_catalog_advice)
+            return
+        }
         val all = Catalog.models(this)
         fun bestFor(code: String) = all
             .filter { it.languageCount == 1 && code in it.languages }

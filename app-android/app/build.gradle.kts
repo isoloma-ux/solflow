@@ -54,8 +54,8 @@ android {
         // Версия общая для всех систем: релиз один на троих, и проверка
         // обновлений сравнивает номер с тегом. Раньше телефон жил своей
         // нумерацией (2.2) и потому считал 0.2.x старее себя.
-        versionCode = 50
-        versionName = "1.2.0"
+        versionCode = 51
+        versionName = "1.2.1"
         buildConfigField("boolean", "GIGAAM_V4_STREAMING", gigaAmV4.toString())
         buildConfigField("boolean", "GIGAAM_V4_PILOT", gigaAmV4Pilot.toString())
 

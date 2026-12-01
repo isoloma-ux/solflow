@@ -8,8 +8,11 @@
 // собирает на ходу, идут через t().
 
 const EN = {
+  "В каталоге моделей обновилась подсказка. Для потоковой диктовки на русском и английском она рекомендует GigaAM v4.": "The model catalog now recommends GigaAM v4 for streaming dictation in Russian and English.",
   "Окно «Что нового» появляется один раз после обновления.": "The What’s New window appears once after an update.",
   "GigaAM v4 распознаёт русский и английский во время диктовки и вставляет готовый текст после остановки.": "GigaAM v4 transcribes Russian and English while you speak and inserts the finished text when you stop.",
+  "Для диктовки на русском и английском выберите GigaAM v4. Она распознаёт речь во время записи. Для встреч и аудиофайлов выберите модель по языку записи.": "Choose GigaAM v4 for Russian and English dictation. It recognizes speech while you record. For meetings and audio files, choose a model that supports the recording language.",
+  "Потоковая диктовка на русском и английском. Для встреч и аудиофайлов используется выбранная обычная модель.": "Streaming dictation in Russian and English. Meetings and audio files use the selected standard model.",
   "Потоковая диктовка GigaAM v4": "GigaAM v4 live dictation",
   "Русский и английский во время записи.": "See Russian and English text while recording.",
   "Включить": "Enable",
@@ -17,7 +20,6 @@ const EN = {
   "Обычная модель": "Standard model",
   "Копировать": "Copy",
   "В любом приложении нажмите {0}: первое нажатие начинает запись, второе вставляет текст в активное поле. Или зажмите, говорите и отпустите.": "In any app, press {0}: press once to start recording, then again to paste the text into the active field. Or hold, speak and release.",
-  "Зелёным отмечена активная модель. На вашем {0} GigaAM работает примерно в 115 раз быстрее речи. Скачивание идёт в фоне.": "The active model is marked green. On your {0}, GigaAM runs about 115 times faster than speech. Downloads run in the background.",
 
   "Остановить": "Stop",
   "Записать": "Record",

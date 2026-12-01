@@ -3,9 +3,7 @@
     <string name="gigaam_v4_dictation_title">Streaming dictation · GigaAM v4</string>
     <string name="gigaam_v4_dictation_hint">Model for Russian and English dictation. Meetings, imports, and retries use the selected catalog model.</string>
     <string name="gigaam_v4_download">Download GigaAM v4</string>
-    <string name="gigaam_v4_download_hint">About 252 MB. After downloading, recognition runs on this device.</string>
-    <string name="gigaam_v4_downloading">Downloading GigaAM v4 · %1$d%%</string>
-    <string name="gigaam_v4_download_failed">Could not download and verify GigaAM v4. Try again.</string>
+    <string name="gigaam_v4_download_hint">About 240 MB. After downloading, recognition runs on this device.</string>
     <string name="gigaam_v4_fallback">GigaAM v4 is unavailable. Using the regular dictation model.</string>
     <string name="gigaam_v4_stopped">Recorded %1$.1f s · result %2$.1f s after stopping</string>
 </resources>

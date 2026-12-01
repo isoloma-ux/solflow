@@ -294,11 +294,14 @@ function bestMulti(rows, code) {
 /**
  * Совет обычными словами. Главное, что нужно объяснить: баллы точности
  * сравнивают модели на общих многоязычных тестах, где русского почти нет.
- * Из-за этого GigaAM с её «69» разбирает русскую речь лучше, чем модель с
+ * Из-за этого GigaAM v3 с её «69» разбирает русскую речь лучше, чем модель с
  * «90», обученная на английском, — без этой оговорки список вводит в
  * заблуждение.
  */
 function modelAdvice(rows) {
+  if (gigaamV4 && (languageFilter === null || languageFilter === "ru" || languageFilter === "en")) {
+    return t("Для диктовки на русском и английском выберите GigaAM v4. Она распознаёт речь во время записи. Для встреч и аудиофайлов выберите модель по языку записи.");
+  }
   if (languageFilter) {
     const own = bestFor(rows, languageFilter);
     const multi = bestMulti(rows, languageFilter);
@@ -364,7 +367,7 @@ function gigaamV4Model() {
     id: "gigaam-v4-streaming",
     liveDictation: true,
     name: GIGAAM_V4_NAME,
-    description: t("Русский и английский во время записи."),
+    description: t("Потоковая диктовка на русском и английском. Для встреч и аудиофайлов используется выбранная обычная модель."),
     note: gigaamV4Error,
     languages: [languageName("ru"), languageName("en")].join(", "),
     language_codes: ["ru", "en"],
@@ -4266,12 +4269,6 @@ languageReady.then(() => {
     languageRows = rows.map(row => ({...row, searchName: row.name, name: localizedLanguageName(row.code, row.name)}));
     renderFilters();
   });
-});
-// Замер сделан на GigaAM Q4 через Metal — единственная цифра, которую мы
-// действительно мерили, поэтому названа именно она.
-invoke("machine_chip").then((chip) => {
-  el("chipHint").textContent =
-    t("Зелёным отмечена активная модель. На вашем {0} GigaAM работает примерно в 115 раз быстрее речи. Скачивание идёт в фоне.", chip);
 });
 refreshMeetings();
 refreshHistory();

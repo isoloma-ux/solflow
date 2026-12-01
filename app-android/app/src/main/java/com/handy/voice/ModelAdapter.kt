@@ -16,30 +16,42 @@ fun formatSize(bytes: Long): String {
     return if (mb >= 1024) "%.1f %s".format(mb / 1024, gbUnit) else "%.0f %s".format(mb, mbUnit)
 }
 
-class ModelAdapter(
+internal class ModelAdapter(
     private val onTap: (CatalogModel) -> Unit,
     private val onUse: (CatalogModel, ModelFile) -> Unit,
+    private val onStreamingAction: () -> Unit,
 ) : RecyclerView.Adapter<ModelAdapter.Holder>() {
+
+    data class StreamingRow(val bytes: Long, val downloaded: Boolean, val active: Boolean, val progress: Int?)
 
     private var items: List<CatalogModel> = emptyList()
     private var downloaded: Set<String> = emptySet()
     private var active: String? = null
+    private var streaming: StreamingRow? = null
 
-    fun submit(items: List<CatalogModel>, downloaded: Set<String>, active: String?) {
+    fun submit(items: List<CatalogModel>, downloaded: Set<String>, active: String?, streaming: StreamingRow?) {
         this.items = items
         this.downloaded = downloaded
         this.active = active
+        this.streaming = streaming
         notifyDataSetChanged()
     }
 
-    override fun getItemCount() = items.size
+    override fun getItemCount() = items.size + if (streaming == null) 0 else 1
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
         Holder(LayoutInflater.from(parent.context).inflate(R.layout.item_model, parent, false))
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
-        val m = items[position]
+        val live = streaming
+        if (live != null && position == 0) {
+            bindStreaming(holder, live)
+            return
+        }
+        val m = items[if (live == null) position else position - 1]
         val ctx = holder.itemView.context
+        holder.action.visibility = View.GONE
+        holder.action.setOnClickListener(null)
 
         holder.name.text = m.name
         holder.description.text = m.description
@@ -61,7 +73,10 @@ class ModelAdapter(
         when {
             isActive -> {
                 holder.state.visibility = View.VISIBLE
-                holder.state.setText(R.string.active)
+                holder.state.setText(
+                    if (LiveDictation.enabled(ctx) && GigaAmV4Models.hasBundle(ctx)) R.string.gigaam_v4_recordings_model
+                    else R.string.active,
+                )
             }
             isDownloaded -> {
                 holder.state.visibility = View.VISIBLE
@@ -94,6 +109,31 @@ class ModelAdapter(
         holder.itemView.setOnClickListener { onTap(m) }
     }
 
+    private fun bindStreaming(holder: Holder, model: StreamingRow) {
+        val context = holder.itemView.context
+        holder.name.setText(R.string.gigaam_v4_model_name)
+        holder.description.setText(R.string.gigaam_v4_model_description)
+        holder.meta.text = if (model.progress != null) {
+            context.getString(R.string.gigaam_v4_downloading, model.progress)
+        } else {
+            context.getString(R.string.model_meta_one, context.getString(R.string.gigaam_v4_languages), formatSize(model.bytes))
+        }
+        holder.bullet.visibility = if (model.downloaded) View.VISIBLE else View.GONE
+        holder.state.visibility = if (model.downloaded) View.VISIBLE else View.GONE
+        holder.state.setText(if (model.active) R.string.active else R.string.downloaded)
+        holder.versions.visibility = View.GONE
+        holder.versionsLabel.visibility = View.GONE
+        holder.itemView.setOnClickListener(null)
+        holder.itemView.isClickable = false
+        holder.action.visibility = if (model.active) View.GONE else View.VISIBLE
+        holder.action.setText(when {
+            model.progress != null -> R.string.download_cancel
+            model.downloaded -> R.string.quant_use
+            else -> R.string.gigaam_v4_install
+        })
+        holder.action.setOnClickListener { onStreamingAction() }
+    }
+
     class Holder(v: View) : RecyclerView.ViewHolder(v) {
         val bullet: View = v.findViewById(R.id.bullet)
         val name: TextView = v.findViewById(R.id.name)
@@ -102,5 +142,6 @@ class ModelAdapter(
         val meta: TextView = v.findViewById(R.id.meta)
         val versions: LinearLayout = v.findViewById(R.id.versions)
         val versionsLabel: TextView = v.findViewById(R.id.versionsLabel)
+        val action: TextView = v.findViewById(R.id.modelAction)
     }
 }

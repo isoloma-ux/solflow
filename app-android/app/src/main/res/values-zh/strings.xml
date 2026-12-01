@@ -520,4 +520,12 @@
     <string name="project_actions">项目操作</string>
     <string name="whatsnew_body_111">• 新增中文、韩语、日语、德语、法语和西班牙语界面。\n• 语言搜索现在从第一个字母起即可匹配，不区分大小写。\n• 项目菜单更紧凑，项目选择器显示 AI 标记，移动端设置和“关于”页面分区更清晰。\n• 项目操作添加图标；删除以红色突出显示，并要求确认。</string>
     <string name="whatsnew_body_120">• GigaAM v4 会在听写时识别俄语和英语，并在停止后插入完整文本。\n• 在设置的“听写”中下载 GigaAM v4。</string>
+    <string name="whatsnew_body_121">• GigaAM v4 现已列在“模型”中。请直接从列表下载并选择。</string>
+    <string name="gigaam_v4_model_description">用于听写的流式模型。录音时即可看到文字。</string>
+    <string name="gigaam_v4_languages">俄语和英语</string>
+    <string name="gigaam_v4_install">下载并选择</string>
+    <string name="gigaam_v4_recordings_model">用于录音</string>
+    <string name="gigaam_v4_catalog_advice">俄语和英语听写请选择 GigaAM v4。它会在录音时识别语音。处理会议录音和音频文件时，请选择支持录音语言的模型。</string>
+    <string name="gigaam_v4_downloading">正在下载 GigaAM v4 · %1$d%%</string>
+    <string name="gigaam_v4_download_failed">无法下载并验证 GigaAM v4。请重试。</string>
 </resources>

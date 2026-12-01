@@ -36,6 +36,20 @@ $candidateSetupHash = Get-Sha256 $candidate.FullName
 if ($ExpectedSha256 -and $candidateSetupHash -ne $ExpectedSha256) { throw 'Unexpected installer SHA-256.' }
 $version = (Get-Content -LiteralPath (Join-Path $desktop 'tauri.conf.json') -Raw | ConvertFrom-Json).version
 if ([version]$version -le [version]'1.1.1') { throw 'The upgrade candidate must be newer than 1.1.1.' }
+# Test against the latest published Windows installer older than the candidate.
+$baseline = if ([version]$version -gt [version]'1.2.0') {
+    @{
+        version = '1.2.0'
+        setup = 'd79a4e0ce36fef6d3844a2a4d84110a234cdbd3cafae7ad11e1f7988771be435'
+        exe = '2c18758945c84df7a46c9e1cb34d25a77c14c9f999e9158d193e48080afc4ac5'
+    }
+} else {
+    @{
+        version = '1.1.1'
+        setup = '437df9612aa5437de28314e964a7316941fab12700aa0f40871ecc0ab27bb302'
+        exe = '7a85d0e48cc97026b081f0e9b8610ab572d12962899ba3bdf60fc1da4538ad7c'
+    }
+}
 $profile = Join-Path $env:APPDATA 'ru.ivansolomin.solflow'
 if (Test-Path -LiteralPath $profile) { throw 'Expected a clean Sol Flow user data directory.' }
 
@@ -64,16 +78,19 @@ if (!$CandidateDirectory) {
 }
 
 $installation = Join-Path $work 'Sol Flow'
-$previous = Join-Path $work 'SolFlow_1.1.1_x64-setup.exe'
-$source = 'https://github.com/isoloma-ux/solflow/releases/download/v1.1.1/SolFlow_1.1.1_x64-setup.exe'
+$baselineName = "SolFlow_$($baseline.version)_x64-setup.exe"
+$previous = Join-Path $work $baselineName
+$source = "https://github.com/isoloma-ux/solflow/releases/download/v$($baseline.version)/$baselineName"
 Invoke-WebRequest -Uri $source -OutFile $previous -TimeoutSec 120
-$baselineSetupHash = '437df9612aa5437de28314e964a7316941fab12700aa0f40871ecc0ab27bb302'
-if ((Get-Sha256 $previous) -ne $baselineSetupHash) { throw 'Unexpected checksum for the published 1.1.1 installer.' }
+if ((Get-Sha256 $previous) -ne $baseline.setup) {
+    throw "Unexpected checksum for the published $($baseline.version) installer."
+}
 
 Install-Nsis $previous '/S' $installation
 $installedApp = Join-Path $installation 'solflow.exe'
-$baselineAppHash = '7a85d0e48cc97026b081f0e9b8610ab572d12962899ba3bdf60fc1da4538ad7c'
-if ((Get-Sha256 $installedApp) -ne $baselineAppHash) { throw 'The installed baseline binary is not the published 1.1.1.' }
+if ((Get-Sha256 $installedApp) -ne $baseline.exe) {
+    throw "The installed baseline binary is not the published $($baseline.version)."
+}
 
 $fixtures = [ordered]@{
     'settings.json' = '{"theme":"dark","start_hidden":true,"hotkey":"ctrl+shift+f11"}'
@@ -93,7 +110,7 @@ foreach ($file in $fixtures.Keys) {
 # Launch separately below so broken relaunches do not obscure the payload check.
 Install-Nsis $candidate.FullName '/P /UPDATE /ARGS'
 $candidateAppHash = $payloadHashes['solflow.exe']
-if ($candidateAppHash -eq $baselineAppHash) { throw 'The new installer contains the old application executable.' }
+if ($candidateAppHash -eq $baseline.exe) { throw 'The new installer contains the old application executable.' }
 foreach ($name in $payloadHashes.Keys) {
     $installedHash = Get-Sha256 (Join-Path $installation $name)
     if ($installedHash -ne $payloadHashes[$name]) {
@@ -114,13 +131,13 @@ try {
 }
 
 [ordered]@{
-    baseline = '1.1.1'
+    baseline = $baseline.version
     candidate = $version
-    baseline_setup_sha256 = $baselineSetupHash
+    baseline_setup_sha256 = $baseline.setup
     candidate_setup_sha256 = $candidateSetupHash
     installed_exe_sha256 = $candidateAppHash
     preserved_fixture_files = $fixtures.Count
     installed_payload_sha256 = $payloadHashes
     launch_survived_seconds = 10
 } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $output 'windows-upgrade.json') -Encoding utf8
-Write-Host ('Sol Flow 1.1.1 -> {0}. Synthetic data preserved and installed program launched.' -f $version)
+Write-Host ('Sol Flow {0} -> {1}. Synthetic data preserved and installed program launched.' -f $baseline.version, $version)
