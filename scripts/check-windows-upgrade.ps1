@@ -73,12 +73,12 @@ $payloadFiles = @(Get-ChildItem -LiteralPath $payload -File | Where-Object { $_.
 $payloadFiles += Get-Item -LiteralPath (Join-Path $payload 'solflow.exe'), (Join-Path $payload 'solflow-mcp.exe')
 $payloadHashes = @{}
 foreach ($file in $payloadFiles) { $payloadHashes[$file.Name] = Get-Sha256 $file.FullName }
-foreach ($required in 'sherpa-onnx-c-api.dll', 'onnxruntime.dll', 'solflow_llama.dll') {
+foreach ($required in 'sherpa-onnx-c-api.dll', 'onnxruntime.dll', 'solflow_llama.dll', 'transcribe.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-vulkan.dll') {
     if (!$payloadHashes.ContainsKey($required)) { throw "Missing packaged Windows runtime: $required" }
 }
 if (!$CandidateDirectory) {
-    $native = Join-Path $env:SOLFLOW_GIGAAM_V4_SHERPA 'lib'
-    foreach ($file in Get-ChildItem -LiteralPath $native -File -Filter '*.dll') {
+    $runtime = Join-Path $desktop 'target/windows-package-runtime'
+    foreach ($file in Get-ChildItem -LiteralPath $runtime -File -Filter '*.dll') {
         if ($payloadHashes[$file.Name] -ne (Get-Sha256 $file.FullName)) { throw "Wrong packaged runtime: $($file.Name)" }
     }
 }
@@ -134,11 +134,23 @@ if ([version]$version -ge [version]'1.3.0') {
     if ($LASTEXITCODE -ne 0) { throw 'Speech inference failed after the upgrade.' }
 }
 
-# Launch the installed binary in its own directory to catch missing dependencies.
-# It reads only the synthetic profile above and runs with no downloaded model.
-$app = Start-Process -FilePath $installedApp -WorkingDirectory $installation -PassThru
+# Launch in a system-only environment. Waiting for a live process alone can
+# also succeed for an application stuck in the Windows loader's error dialog.
+$originalPath = $env:PATH
 try {
-    if ($app.WaitForExit(10000)) { throw "Installed Sol Flow exited during launch ($($app.ExitCode))." }
+    $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+    $app = Start-Process -FilePath $installedApp -WorkingDirectory $installation -PassThru
+} finally {
+    $env:PATH = $originalPath
+}
+try {
+    $deadline = [DateTime]::UtcNow.AddSeconds(45)
+    do {
+        if ($app.WaitForExit(500)) { throw "Installed Sol Flow exited during launch ($($app.ExitCode))." }
+        $webview = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=$($app.Id)")
+    } until ($webview.Count -gt 0 -or [DateTime]::UtcNow -ge $deadline)
+    if (!$webview.Count) { throw 'Installed Sol Flow did not start its WebView2 browser.' }
+    if ($app.WaitForExit(10000)) { throw "Installed Sol Flow exited after opening WebView2 ($($app.ExitCode))." }
 } finally {
     if (!$app.HasExited) { Stop-Process -Id $app.Id -ErrorAction SilentlyContinue }
 }
@@ -151,6 +163,7 @@ try {
     installed_exe_sha256 = $candidateAppHash
     preserved_fixture_files = $fixtures.Count
     installed_payload_sha256 = $payloadHashes
+    installed_webview_started = $true
     launch_survived_seconds = 10
 } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $output 'windows-upgrade.json') -Encoding utf8
 Write-Host ('Sol Flow {0} -> {1}. Synthetic data preserved and installed program launched.' -f $baseline.version, $version)

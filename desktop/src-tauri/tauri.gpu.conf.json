@@ -1,8 +1,8 @@
 {
   "bundle": {
-    "resources": [
-      "*.dll",
-      "nemotron/"
-    ]
+    "resources": {
+      "target/windows-package-runtime/*.dll": "",
+      "nemotron/": "nemotron/"
+    }
   }
 }

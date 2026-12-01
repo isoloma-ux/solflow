@@ -47,7 +47,7 @@ def test_native_speech(fixture, model_dir, app):
     if os.name == 'nt':
         cargo.append('--release')
         desktop = ROOT / 'desktop/src-tauri'
-        paths = [desktop / 'sherpa-v4/lib', desktop / 'llama/lib', desktop / 'target/release']
+        paths = [desktop / 'target/windows-package-runtime', desktop / 'sherpa-v4/lib', desktop / 'llama/lib', desktop / 'target/release']
         environment['PATH'] = os.pathsep.join([*map(str, paths), environment['PATH']])
     tests = ['meetings::v4::tests::native_meeting_preserves_every_token_and_time_order',
              'nemotron::tests::installed_bundle_recognizes_speakers_from_unicode_path']

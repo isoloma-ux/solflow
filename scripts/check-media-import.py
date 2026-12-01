@@ -25,6 +25,6 @@ if env.get('SOLFLOW_GIGAAM_V4_SHERPA'):
 else:
     command.append('--no-default-features')
 if os.name == 'nt':
-    libdirs = [desktop / 'target/release', desktop / 'sherpa-v4/lib', desktop / 'llama/lib']
+    libdirs = [desktop / 'target/windows-package-runtime', desktop / 'target/release', desktop / 'sherpa-v4/lib', desktop / 'llama/lib']
     env['PATH'] = os.pathsep.join([*map(str, libdirs), env['PATH']])
 subprocess.run([*command, '--', *(arguments or ['--test-threads=1'])], cwd=desktop, env=env, check=True)

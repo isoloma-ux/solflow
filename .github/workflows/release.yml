@@ -93,16 +93,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
           rm -rf target/release/bundle/nsis
-          cargo build --release --locked --features gpu,gigaam-v4
-          PATH="$PWD/sherpa-v4/lib:$PWD/llama/lib:$PWD/target/release:$PATH" \
-            cargo test --release --locked --features gpu,gigaam-v4 --lib -- --test-threads=1
-          cp target/release/*.dll .
-          cp sherpa-v4/lib/*.dll .
-          # Свежая DLL саммери — ПОСЛЕ target: в кэшированном target/release
-          # лежит её прошлогодняя копия от упаковки, и она перетирала новую
-          # (проверено md5 установщиков 0.5.1 и 0.5.2 — байт в байт).
-          cp llama/lib/solflow_llama.dll .
-          ls -la solflow_llama.dll
+          mkdir -p target
+          cargo build --release --locked --features gpu,gigaam-v4 --message-format=json-render-diagnostics > target/solflow-build.jsonl
+          python ../../scripts/stage-windows-runtime.py stage target/solflow-build.jsonl
+          cargo test --no-run --release --locked --features gpu,gigaam-v4 --lib --message-format=json-render-diagnostics > target/solflow-tests.jsonl
+          python ../../scripts/stage-windows-runtime.py test target/solflow-tests.jsonl
           tauri build --config tauri.gpu.conf.json --bundles nsis -- --locked --features gpu,gigaam-v4
 
       - name: Upgrade from the previous Sol Flow release on clean Windows
