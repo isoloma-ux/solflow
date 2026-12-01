@@ -7,12 +7,73 @@ on:
     branches: [main, windows]
   pull_request:
   workflow_dispatch:
+    inputs:
+      windows_replay_run_id:
+        description: Run ID of a Windows installer from this repository
+        required: false
+        type: string
+      windows_replay_artifact:
+        description: Name of the Windows installer artifact
+        required: false
+        type: string
+      windows_replay_sha256:
+        description: SHA-256 of setup.exe inside the artifact
+        required: false
+        type: string
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  windows-upgrade-replay:
+    if: github.event_name == 'workflow_dispatch' && (inputs.windows_replay_run_id || inputs.windows_replay_artifact || inputs.windows_replay_sha256)
+    runs-on: windows-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Validate Windows replay inputs
+        shell: pwsh
+        env:
+          SOLFLOW_REPLAY_RUN_ID: ${{ inputs.windows_replay_run_id }}
+          SOLFLOW_REPLAY_ARTIFACT: ${{ inputs.windows_replay_artifact }}
+          SOLFLOW_REPLAY_SHA256: ${{ inputs.windows_replay_sha256 }}
+        run: |
+          if ($env:SOLFLOW_REPLAY_RUN_ID -notmatch '^[1-9][0-9]*$' -or
+              $env:SOLFLOW_REPLAY_ARTIFACT -notmatch '^SolFlow-Windows-[0-9]+-[0-9]+$' -or
+              $env:SOLFLOW_REPLAY_SHA256 -notmatch '^[0-9a-fA-F]{64}$') {
+            throw 'Supply the run ID, Windows installer artifact name and 64-digit installer SHA-256.'
+          }
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.windows_replay_artifact }}
+          path: ${{ runner.temp }}/solflow-windows-replay
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.windows_replay_run_id }}
+
+      - name: Verify the signed Windows candidate and test its upgrade
+        shell: pwsh
+        timeout-minutes: 12
+        env:
+          SOLFLOW_REPLAY_DIR: ${{ runner.temp }}/solflow-windows-replay
+          SOLFLOW_REPLAY_SHA256: ${{ inputs.windows_replay_sha256 }}
+        run: ./scripts/check-windows-upgrade.ps1 -CandidateDirectory "$env:SOLFLOW_REPLAY_DIR" -ExpectedSha256 "$env:SOLFLOW_REPLAY_SHA256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SolFlow-Windows-upgrade-${{ github.run_number }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/solflow-windows-replay/windows-upgrade.json
+          if-no-files-found: error
+
   ui-locales:
+    if: github.event_name != 'workflow_dispatch' || (!inputs.windows_replay_run_id && !inputs.windows_replay_artifact && !inputs.windows_replay_sha256)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,6 +84,7 @@ jobs:
           node scripts/check-ui-locales.cjs
 
   windows:
+    if: github.event_name != 'workflow_dispatch' || (!inputs.windows_replay_run_id && !inputs.windows_replay_artifact && !inputs.windows_replay_sha256)
     runs-on: windows-latest
     defaults:
       run:
@@ -71,6 +133,7 @@ jobs:
           cargo test --locked --no-default-features --lib -- --test-threads=1
 
   macos:
+    if: github.event_name != 'workflow_dispatch' || (!inputs.windows_replay_run_id && !inputs.windows_replay_artifact && !inputs.windows_replay_sha256)
     runs-on: macos-15
     defaults:
       run:
