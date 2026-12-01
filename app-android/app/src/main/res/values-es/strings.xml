@@ -519,4 +519,13 @@
     <string name="trash_description">Las eliminaciones y restauraciones se sincronizan mediante la nube seleccionada. Los archivos conservados nunca caducan automáticamente.</string>
     <string name="project_actions">Acciones del proyecto</string>
     <string name="whatsnew_body_111">• Interfaz disponible en chino, coreano, japonés, alemán, francés y español.\n• La búsqueda de idiomas funciona desde la primera letra, sin distinguir mayúsculas y minúsculas.\n• Menús de proyectos más compactos, indicadores de IA en los selectores de proyectos y secciones de Ajustes y Acerca de más claras en móviles.\n• Las acciones del proyecto tienen iconos; la eliminación se destaca en rojo y requiere confirmación.</string>
+    <string name="whatsnew_body_120">• GigaAM v4 reconoce el ruso y el inglés mientras dictas e inserta el texto final al detener la grabación.\n• Descarga GigaAM v4 en Ajustes, en la sección Dictado.</string>
+    <string name="whatsnew_body_121">• GigaAM v4 ya aparece en «Modelos». Descárgalo y selecciónalo desde la lista.</string>
+    <string name="gigaam_v4_model_description">Modelo de dictado en tiempo real. El texto aparece mientras grabas.</string>
+    <string name="gigaam_v4_languages">Ruso e inglés</string>
+    <string name="gigaam_v4_install">Descargar y seleccionar</string>
+    <string name="gigaam_v4_recordings_model">Para grabaciones</string>
+    <string name="gigaam_v4_catalog_advice">Elige GigaAM v4 para dictar en ruso e inglés. Reconoce el habla mientras grabas. Para reuniones y archivos de audio, elige un modelo compatible con el idioma de la grabación.</string>
+    <string name="gigaam_v4_downloading">Descargando GigaAM v4 · %1$d%%</string>
+    <string name="gigaam_v4_download_failed">No se pudo descargar y verificar GigaAM v4. Inténtalo de nuevo.</string>
 </resources>

@@ -1,6 +1,6 @@
 [package]
 name = "solflow"
-version = "1.1.1"
+version = "1.2.1"
 description = "Sol Flow — офлайновый голосовой ввод"
 edition = "2021"
 
@@ -9,6 +9,8 @@ edition = "2021"
 # репозитория и собраны пока только под macOS, поэтому она за фичей.
 default = ["diarize"]
 diarize = []
+# Opt-in pilot. The launcher must link against the pinned Sherpa build.
+gigaam-v4 = ["diarize"]
 # Считать на видеокарте: Vulkan-бэкенд движка отдельными модулями рядом с
 # приложением. Статикой не выходит — манифест крейта просит у линкера
 # `vulkan.lib`, а в Windows SDK библиотека называется `vulkan-1.lib`
@@ -20,6 +22,7 @@ gpu = ["transcribe-cpp/vulkan", "transcribe-cpp/dynamic-backends"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+cc = "1"
 
 [dependencies]
 solflow-mcp-core = { path = "../mcp-core" }

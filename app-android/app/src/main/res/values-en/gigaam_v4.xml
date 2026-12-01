@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gigaam_v4_dictation_title">Streaming dictation · GigaAM v4</string>
+    <string name="gigaam_v4_dictation_hint">Model for Russian and English dictation. Meetings, imports, and retries use the selected catalog model.</string>
+    <string name="gigaam_v4_download">Download GigaAM v4</string>
+    <string name="gigaam_v4_download_hint">About 240 MB. After downloading, recognition runs on this device.</string>
+    <string name="gigaam_v4_fallback">GigaAM v4 is unavailable. Using the regular dictation model.</string>
+    <string name="gigaam_v4_stopped">Recorded %1$.1f s · result %2$.1f s after stopping</string>
+</resources>

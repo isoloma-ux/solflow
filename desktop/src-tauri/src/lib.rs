@@ -18,6 +18,8 @@ mod docx;
 mod engine;
 mod fetch;
 mod history;
+#[cfg(feature = "gigaam-v4")]
+mod gigaam_v4;
 mod hotkey;
 mod lang;
 /// Оверлей на macOS — NSPanel, на остальных системах обычное окно.
@@ -31,6 +33,7 @@ pub mod mindmap;
 mod net;
 mod paste;
 mod pdf;
+mod release_notice;
 mod report;
 mod segmenter;
 pub mod sync;
@@ -258,6 +261,8 @@ const PHASE_BUSY: u8 = 5;
 struct AppState {
     engine: Arc<Engine>,
     recorder: Recorder,
+    #[cfg(feature = "gigaam-v4")]
+    live_dictation: Mutex<Option<gigaam_v4::Live>>,
     output_keeper: audio::OutputKeeper,
     phase: AtomicU8,
     /// Момент нажатия, начавшего запись, — различает тап и удержание.
@@ -414,10 +419,24 @@ fn phase_name(phase: u8) -> &'static str {
 
 fn emit_state(app: &AppHandle, detail: Option<String>) {
     let state = app.state::<AppState>();
+    let phase = state.phase.load(Ordering::SeqCst);
     let hotkey_text = state.settings.lock().unwrap().hotkey.clone();
+    let model = state.engine.model_name.lock().unwrap().clone();
+    #[cfg(feature = "gigaam-v4")]
+    let model = {
+        let streaming = match phase {
+            PHASE_REC_UI | PHASE_REC_HOTKEY => state.live_dictation.lock().unwrap().is_some(),
+            _ => gigaam_v4::enabled(app),
+        };
+        if streaming {
+            Some("GigaAM v4".to_string())
+        } else {
+            model
+        }
+    };
     let event = StateEvent {
-        phase: phase_name(state.phase.load(Ordering::SeqCst)).to_string(),
-        model: state.engine.model_name.lock().unwrap().clone(),
+        phase: phase_name(phase).to_string(),
+        model,
         detail,
         accessibility: paste::accessibility_granted(),
         hotkey_label: hotkey::label(app, &hotkey_text),
@@ -492,6 +511,10 @@ fn start_recording(app: &AppHandle, from_hotkey: bool) {
             } else {
                 log::info!("{line}");
             }
+            #[cfg(feature = "gigaam-v4")]
+            {
+                *state.live_dictation.lock().unwrap() = gigaam_v4::Live::start(app.clone());
+            }
             state.phase.store(
                 if from_hotkey { PHASE_REC_HOTKEY } else { PHASE_REC_UI },
                 Ordering::SeqCst,
@@ -528,20 +551,45 @@ fn stop_and_process(app: &AppHandle) {
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
         let stop_started = std::time::Instant::now();
-        let pcm = state.recorder.stop();
+        let captured = state.recorder.stop();
+        #[cfg(feature = "gigaam-v4")]
+        let live = state.live_dictation.lock().unwrap().take();
         unmute_system(&app);
 
         let (drop_parasites, keep_audio, coherent) = {
             let settings = state.settings.lock().unwrap();
             (settings.remove_fillers, settings.keep_audio, settings.coherent_dictation)
         };
-        let recorded = if keep_audio { pcm.as_ref().ok().cloned() } else { None };
-        let outcome = pcm.and_then(|pcm| {
-            let seconds = pcm.len() as f32 / audio::TARGET_RATE as f32;
+        let mut recorded = None;
+        let outcome = captured.and_then(|capture| {
+            let seconds = capture.samples.len() as f32 / capture.rate as f32;
             if seconds < 0.3 {
                 return Ok(String::new());
             }
-            state.engine.transcribe_raw(&pcm)
+            #[cfg(feature = "gigaam-v4")]
+            let capture = Arc::new(capture);
+            #[cfg(feature = "gigaam-v4")]
+            if let Some(live) = live {
+                match live.finish(capture.clone()) {
+                    Ok(text) => {
+                        log::info!("GigaAM v4 live dictation finished");
+                        if keep_audio {
+                            recorded = Some(capture.to_16k());
+                        }
+                        return Ok(text);
+                    }
+                    Err(error) => {
+                        log::warn!("GigaAM v4 live dictation failed: {error}");
+                        emit_state(&app, Some(lang::t(&app, "GigaAM v4 недоступна. Использую обычную модель…")));
+                    }
+                }
+            }
+            let pcm = capture.to_16k();
+            let result = state.engine.transcribe_raw(&pcm);
+            if keep_audio {
+                recorded = Some(pcm);
+            }
+            result
         });
 
         match &outcome {
@@ -1834,6 +1882,14 @@ pub fn run() {
             check_update,
             install_update,
             app_version,
+            release_notice::check_startup_notice,
+            release_notice::complete_startup_intro,
+            #[cfg(feature = "gigaam-v4")]
+            gigaam_v4::gigaam_v4_status,
+            #[cfg(feature = "gigaam-v4")]
+            gigaam_v4::gigaam_v4_download,
+            #[cfg(feature = "gigaam-v4")]
+            gigaam_v4::gigaam_v4_enable,
             bug_report,
             send_bug_report,
             models_dir,
@@ -1967,6 +2023,8 @@ pub fn run() {
             let state = AppState {
                 engine: Arc::new(Engine::new()),
                 recorder: Recorder::spawn(),
+                #[cfg(feature = "gigaam-v4")]
+                live_dictation: Mutex::new(None),
                 output_keeper: audio::OutputKeeper::spawn(),
                 phase: AtomicU8::new(PHASE_NO_MODEL),
                 press_started: Mutex::new(None),

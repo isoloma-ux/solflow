@@ -332,7 +332,7 @@ impl ModelStore {
     }
 }
 
-fn sha256_ok(path: &PathBuf, expected: &str) -> bool {
+pub(crate) fn sha256_ok(path: &PathBuf, expected: &str) -> bool {
     if expected.is_empty() {
         return true;
     }

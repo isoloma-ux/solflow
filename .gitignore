@@ -11,6 +11,8 @@ desktop/src-tauri/*.dll
 # отдельно (build-macos) и подкладываются в sherpa/lib перед сборкой.
 desktop/src-tauri/sherpa/lib
 desktop/src-tauri/sherpa/win/
+/desktop/src-tauri/sherpa-v4/
+/app-android/sherpa-v4/
 
 # Сборка Android
 app-android/app/build/
@@ -30,7 +32,8 @@ sherpa-onnx/
 tcpp/
 
 # Модели и тестовый звук — гигабайты, качаются каталогом
-/models/
+/models/*
+!/models/gigaam-v4-streaming.json
 *.gguf
 *.bin
 *.wav

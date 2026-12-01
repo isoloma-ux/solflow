@@ -51,10 +51,13 @@ class AboutActivity : AppCompatActivity() {
             open("https://github.com/handy-computer/transcribe.cpp")
         }
 
-        ui.checkUpdate.setOnClickListener { checkUpdate() }
-        // Пришли из уведомления о новой версии — проверяем сразу, без
-        // лишнего нажатия.
-        if (intent.getBooleanExtra(EXTRA_UPDATE, false)) checkUpdate()
+        if (BuildConfig.GIGAAM_V4_PILOT) {
+            ui.checkUpdate.visibility = android.view.View.GONE
+        } else {
+            ui.checkUpdate.setOnClickListener { checkUpdate() }
+            // Пришли из уведомления о новой версии — проверяем сразу, без лишнего нажатия.
+            if (intent.getBooleanExtra(EXTRA_UPDATE, false)) checkUpdate()
+        }
         ui.bugSend.setOnClickListener { sendReport() }
         ui.bugCopy.setOnClickListener {
             copy(report(ui.bugText.text?.toString().orEmpty()))

@@ -519,4 +519,13 @@
     <string name="trash_description">Suppressions et restaurations se synchronisent via le cloud choisi. Les archives n’expirent jamais automatiquement.</string>
     <string name="project_actions">Actions du projet</string>
     <string name="whatsnew_body_111">• Langues d’interface : chinois, coréen, japonais, allemand, français et espagnol.\n• La recherche de langue fonctionne dès la première lettre, sans distinction de majuscules.\n• Menus de projets plus compacts, indicateurs IA dans les sélecteurs de projet et sections Réglages et À propos plus claires sur mobile.\n• Les actions des projets ont des icônes ; la suppression est en rouge et exige une confirmation.</string>
+    <string name="whatsnew_body_120">• GigaAM v4 reconnaît le russe et l’anglais pendant la dictée et insère le texte final à l’arrêt.\n• Téléchargez GigaAM v4 dans la section Dictée des paramètres.</string>
+    <string name="whatsnew_body_121">• GigaAM v4 figure désormais dans « Modèles ». Téléchargez-le et sélectionnez-le depuis la liste.</string>
+    <string name="gigaam_v4_model_description">Modèle de dictée en continu. Le texte apparaît pendant l’enregistrement.</string>
+    <string name="gigaam_v4_languages">Russe et anglais</string>
+    <string name="gigaam_v4_install">Télécharger et sélectionner</string>
+    <string name="gigaam_v4_recordings_model">Pour les enregistrements</string>
+    <string name="gigaam_v4_catalog_advice">Choisissez GigaAM v4 pour la dictée en russe et en anglais. Le modèle reconnaît la parole pendant l’enregistrement. Pour les réunions et les fichiers audio, choisissez un modèle qui prend en charge la langue de l’enregistrement.</string>
+    <string name="gigaam_v4_downloading">Téléchargement de GigaAM v4 · %1$d%%</string>
+    <string name="gigaam_v4_download_failed">Impossible de télécharger et de vérifier GigaAM v4. Réessayez.</string>
 </resources>

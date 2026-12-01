@@ -519,4 +519,13 @@
     <string name="trash_description">削除と復元は選択したクラウドを通じて同期されます。アーカイブに自動的な有効期限はありません。</string>
     <string name="project_actions">プロジェクトの操作</string>
     <string name="whatsnew_body_111">• 表示言語に中国語、韓国語、日本語、ドイツ語、フランス語、スペイン語を追加しました。\n• 言語の検索が最初の1文字から、大文字・小文字を区別せずに動作するようになりました。\n• プロジェクトメニューをコンパクトにし、選択画面にもAIマークを追加しました。モバイルの設定と「このアプリについて」をわかりやすく整理しました。\n• プロジェクト操作にアイコンを追加しました。削除は赤く表示し、確認が必要です。</string>
+    <string name="whatsnew_body_120">• GigaAM v4 は話している間にロシア語と英語を認識し、停止すると完成したテキストを挿入します。\n• 設定の「音声入力」で GigaAM v4 をダウンロードできます。</string>
+    <string name="whatsnew_body_121">• 「モデル」に GigaAM v4 が表示されるようになりました。一覧からダウンロードして選択できます。</string>
+    <string name="gigaam_v4_model_description">音声入力用のストリーミングモデルです。録音中にテキストが表示されます。</string>
+    <string name="gigaam_v4_languages">ロシア語と英語</string>
+    <string name="gigaam_v4_install">ダウンロードして選択</string>
+    <string name="gigaam_v4_recordings_model">録音用</string>
+    <string name="gigaam_v4_catalog_advice">ロシア語と英語の音声入力には GigaAM v4 を選択してください。録音中に音声を認識します。会議や音声ファイルには、録音の言語に対応するモデルを選択してください。</string>
+    <string name="gigaam_v4_downloading">GigaAM v4 をダウンロード中 · %1$d%%</string>
+    <string name="gigaam_v4_download_failed">GigaAM v4 のダウンロードと検証ができませんでした。もう一度お試しください。</string>
 </resources>

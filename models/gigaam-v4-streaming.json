@@ -1,0 +1,35 @@
+{
+  "revision": "b383b237364db47ff2e0682cde51be5396c97b7b",
+  "files": [
+    {
+      "name": "v4_rnnt_640ms_stream_step.int8.onnx",
+      "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/b383b237364db47ff2e0682cde51be5396c97b7b/rnnt-streaming-640ms/v4_rnnt_640ms_stream_step.int8.onnx",
+      "bytes": 241144602,
+      "sha256": "c0eb2185b884ceaef5f0ab79d01f6032591577f1aabbf04b85e7e157436ed69c"
+    },
+    {
+      "name": "v4_rnnt_640ms_e2e_decoder.onnx",
+      "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/b383b237364db47ff2e0682cde51be5396c97b7b/rnnt-streaming-640ms/v4_rnnt_640ms_e2e_decoder.onnx",
+      "bytes": 4599971,
+      "sha256": "9d670e5d65660991c9b4bc634ebbbb1833b7ae2e591bcdf02b64087742fc9012"
+    },
+    {
+      "name": "v4_rnnt_640ms_e2e_joint.onnx",
+      "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/b383b237364db47ff2e0682cde51be5396c97b7b/rnnt-streaming-640ms/v4_rnnt_640ms_e2e_joint.onnx",
+      "bytes": 2712939,
+      "sha256": "2562c6928dddd340910e8fec75094417d7cbadea7dcea7d4df99892397a19cff"
+    },
+    {
+      "name": "tokens.e2e.txt",
+      "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/b383b237364db47ff2e0682cde51be5396c97b7b/rnnt-streaming-640ms/tokens.e2e.txt",
+      "bytes": 9982,
+      "sha256": "4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923"
+    },
+    {
+      "name": "v4_rnnt_640ms_stream_frontend.onnx",
+      "url": "https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/b383b237364db47ff2e0682cde51be5396c97b7b/rnnt-streaming-640ms/v4_rnnt_640ms_stream_frontend.onnx",
+      "bytes": 3228803,
+      "sha256": "ace0f495c4f57cf8c09e1c961e7b811693b26066627bd7e2dddb46548fe2a570"
+    }
+  ]
+}

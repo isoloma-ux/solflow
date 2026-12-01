@@ -46,6 +46,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.handy.voice.databinding.ActivityMainBinding
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -54,7 +55,6 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.system.measureTimeMillis
 
 class MainActivity : AppCompatActivity() {
 
@@ -70,6 +70,8 @@ class MainActivity : AppCompatActivity() {
     private var languageFilter: String? = null
     private var modelQuery = ""
     private var onlyDownloaded = false
+    private var streamingDownload: Job? = null
+    private var streamingProgress: Int? = null
     private var stateJob: Job? = null
     private val quantRows = mutableMapOf<String, Pair<TextView, ProgressBar>>()
     private var quantRender: (() -> Unit)? = null
@@ -253,6 +255,8 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showWhatsNew(lastSeenCode: Int) {
         val history = listOf(
+            Triple(51, "1.2.1", R.string.whatsnew_body_121),
+            Triple(50, "1.2.0", R.string.whatsnew_body_120),
             Triple(49, "1.1.1", R.string.whatsnew_body_111),
             Triple(48, "1.1.0", R.string.whatsnew_body_110),
             Triple(46, "1.0.0", R.string.whatsnew_body_100),
@@ -488,6 +492,15 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        liveDictation?.cancel()
+        if (recorder.isRecording) {
+            recorder.stop()
+            AudioSession.unmute(this)
+        }
+        super.onDestroy()
+    }
+
     /**
      * Пока экран открыт, сверяем показания с реальностью.
      *
@@ -634,7 +647,8 @@ class MainActivity : AppCompatActivity() {
      */
     private fun renderDrawerFoot() {
         val active = ModelStore.activeFilename(this)
-        val name = active?.let { Catalog.findByFilename(this, it)?.first?.name }
+        val name = if (usingGigaAmV4()) getString(R.string.gigaam_v4_model_name)
+            else active?.let { Catalog.findByFilename(this, it)?.first?.name }
         ui.drawerModel.text = name ?: getString(R.string.model_pick_empty)
         ui.drawerModel.setOnClickListener {
             ui.drawer.closeDrawers()
@@ -642,7 +656,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         ui.drawerVersion.text = getString(R.string.about_version, BuildConfig.VERSION_NAME)
-        ui.drawerVersion.setOnClickListener { checkUpdateFromDrawer() }
+        if (!BuildConfig.GIGAAM_V4_PILOT) {
+            ui.drawerVersion.setOnClickListener { checkUpdateFromDrawer() }
+        }
     }
 
     /**
@@ -1069,6 +1085,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun prepareEngine() {
+        if (recorder.isRecording || dictationInFlight) return
+        if (usingGigaAmV4()) {
+            ui.pageDictation.modelName.text = getString(R.string.gigaam_v4_model_name) + " ▾"
+            ui.pageDictation.status.setText(R.string.ready)
+            ui.pageDictation.record.isEnabled = hasMic()
+            return
+        }
         val active = ModelStore.activeFile(this)
         if (active == null) {
             ui.pageDictation.modelName.setText(R.string.model_pick_empty)
@@ -1096,6 +1119,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun usingGigaAmV4() = LiveDictation.enabled(this) && GigaAmV4Models.hasBundle(this)
+
     /**
      * Быстрая смена модели прямо с экрана диктовки: скачанных обычно две-три,
      * и уходить ради переключения в каталог — лишний путь.
@@ -1106,7 +1131,8 @@ class MainActivity : AppCompatActivity() {
             Triple(filename, found?.first?.name ?: filename, found?.second?.quant)
         }.sortedBy { it.second }
 
-        if (rows.isEmpty()) {
+        val streamingAvailable = GigaAmV4Models.hasBundle(this)
+        if (rows.isEmpty() && !streamingAvailable) {
             Snackbar.make(ui.root, R.string.model_pick_empty_hint, Snackbar.LENGTH_LONG)
                 .setAction(R.string.tab_models) { show(Page.MODELS) }
                 .show()
@@ -1116,27 +1142,37 @@ class MainActivity : AppCompatActivity() {
         // Одинаковые названия различаем квантованием: у одной модели можно
         // держать несколько версий разом.
         val twice = rows.groupBy { it.second }.filterValues { it.size > 1 }.keys
-        val options = rows.map { (filename, name, quant) ->
-            filename to if (name in twice && quant != null) "$name · $quant" else name
+        val options = buildList {
+            if (streamingAvailable) add(GigaAmV4Models.ID to getString(R.string.gigaam_v4_model_name))
+            for ((filename, name, quant) in rows) {
+                add(filename to if (name in twice && quant != null) "$name · $quant" else name)
+            }
         }
+        val selected = if (usingGigaAmV4()) GigaAmV4Models.ID else ModelStore.activeFilename(this)
 
         optionSheet(
             getString(R.string.model_pick),
             options,
-            ModelStore.activeFilename(this),
+            selected,
             hint = if (options.size > 1) null else getString(R.string.model_pick_hint),
         ) { filename ->
-            if (filename == ModelStore.activeFilename(this)) return@optionSheet
-            ModelStore.setActive(this, filename)
-            // Движок подхватит новую модель сам: prepareEngine видит, что
-            // загружена другая, и переставляет её.
-            prepareEngine()
-            refreshModels()
+            if (filename == selected) return@optionSheet
+            if (filename == GigaAmV4Models.ID) {
+                selectGigaAmV4()
+            } else {
+                AppPrefs.setGigaAmV4Dictation(this, false)
+                ModelStore.setActive(this, filename)
+                prepareEngine()
+                refreshModels()
+                renderDrawerFoot()
+            }
         }
     }
 
     private var dictationPulse: Animator? = null
     private var dictationWaveJob: Job? = null
+    private var liveDictation: LiveDictation? = null
+    private var dictationInFlight = false
 
     private fun toggleRecording() {
         if (recorder.isRecording) {
@@ -1146,12 +1182,20 @@ class MainActivity : AppCompatActivity() {
         // Режим микрофона и выбранное устройство берём заново: их могли
         // поменять в настройках, пока экран был открыт.
         recorder = AudioRecorder(AppPrefs.roomMode(this), MicDevices.preferred(this))
-        if (recorder.start()) {
+        val live = LiveDictation.start(this, lifecycleScope) { text ->
+            if (recorder.isRecording) ui.pageDictation.result.text = text
+        }
+        liveDictation = live
+        if (recorder.start(live?.let { it::accept })) {
             AudioSession.playStart(this)
             AudioSession.mute(this)
             haptic(ui.pageDictation.record)
             ui.pageDictation.record.setIconResource(R.drawable.ic_stop)
             ui.pageDictation.status.setText(R.string.recording)
+            if (live != null) {
+                ui.pageDictation.result.text = ""
+                ui.pageDictation.copy.visibility = View.GONE
+            }
             ui.pageDictation.dictationWave.visibility = View.VISIBLE
             if (motionOn()) dictationPulse = startPulse(ui.pageDictation.dictationPulse)
             dictationWaveJob = lifecycleScope.launch {
@@ -1161,6 +1205,8 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } else {
+            live?.cancel()
+            liveDictation = null
             ui.pageDictation.status.setText(R.string.mic_failed)
         }
     }
@@ -1176,6 +1222,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopAndTranscribe() {
         val pcm = recorder.stop()
+        val live = liveDictation
+        liveDictation = null
         AudioSession.unmute(this)
         haptic(ui.pageDictation.record)
         stopDictationMotion()
@@ -1184,34 +1232,38 @@ class MainActivity : AppCompatActivity() {
 
         val seconds = pcm.size.toFloat() / AudioRecorder.SAMPLE_RATE
         if (seconds < 0.3f) {
+            live?.cancel()
             ui.pageDictation.status.setText(R.string.too_short)
             ui.pageDictation.record.isEnabled = true
             return
         }
 
         ui.pageDictation.status.setText(R.string.transcribing)
+        dictationInFlight = true
         lifecycleScope.launch {
-            var text = ""
-            // Модель могла выгрузиться по таймеру, пока экран был открыт, —
-            // без проверки распознавание молча вернуло бы пустоту.
-            val ready = Engine.ensureLoaded(this@MainActivity)
-            val ms = measureTimeMillis {
-                text = if (!ready) "" else withContext(Dispatchers.Default) {
-                    Engine.transcribe(
-                        pcm,
-                        AudioRecorder.SAMPLE_RATE,
-                        AppPrefs.removeFillers(this@MainActivity),
-                    )
+            try {
+                val started = android.os.SystemClock.elapsedRealtime()
+                val recognized = LiveDictation.recognize(this@MainActivity, pcm, live)
+                val text = recognized.text
+                val ms = android.os.SystemClock.elapsedRealtime() - started
+                ui.pageDictation.result.text = text.ifBlank {
+                    getString(if (recognized.modelReady) R.string.nothing_heard else R.string.no_model)
                 }
+                ui.pageDictation.copy.visibility = visibility(text.isNotBlank())
+                if (text.isNotBlank()) TranscriptStore.add(this@MainActivity, text, seconds, pcm)
+                if (recognized.fellBack) {
+                    Snackbar.make(ui.root, R.string.gigaam_v4_fallback, Snackbar.LENGTH_LONG).show()
+                }
+                val rt = if (ms > 0) seconds / (ms / 1000f) else 0f
+                ui.pageDictation.status.text = if (live != null && !recognized.fellBack) {
+                    getString(R.string.gigaam_v4_stopped, seconds, ms / 1000f)
+                } else {
+                    getString(R.string.stats, seconds, ms / 1000f, rt)
+                }
+            } finally {
+                dictationInFlight = false
+                ui.pageDictation.record.isEnabled = hasMic()
             }
-            Engine.scheduleUnload(this@MainActivity)
-            ui.pageDictation.result.text = text.ifBlank { getString(R.string.nothing_heard) }
-            ui.pageDictation.copy.visibility = visibility(text.isNotBlank())
-            if (text.isNotBlank()) TranscriptStore.add(this@MainActivity, text, seconds, pcm)
-
-            val rt = if (ms > 0) seconds / (ms / 1000f) else 0f
-            ui.pageDictation.status.text = getString(R.string.stats, seconds, ms / 1000f, rt)
-            ui.pageDictation.record.isEnabled = true
         }
     }
 
@@ -2897,12 +2949,12 @@ class MainActivity : AppCompatActivity() {
     // --- каталог моделей --------------------------------------------------
 
     private fun setupModels() {
-        models = ModelAdapter(::onModelTapped) { _, file ->
-            // Переключение версии прямо из списка, без окна загрузки.
+        models = ModelAdapter(::onModelTapped, { _, file ->
+            // Переключение обычной модели прямо из списка, без окна загрузки.
             ModelStore.setActive(this, file.filename)
             refreshModels()
             prepareEngine()
-        }
+        }, ::onStreamingModelAction)
         ui.pageModels.modelList.layoutManager = LinearLayoutManager(this)
         ui.pageModels.modelList.adapter = models
 
@@ -3020,6 +3072,20 @@ class MainActivity : AppCompatActivity() {
         if (onlyDownloaded) {
             shown = shown.filter { m -> m.files.any { it.filename in downloaded } }
         }
+        val streaming = if (canShowGigaAmV4() && (needle.isEmpty() || listOf(
+                getString(R.string.gigaam_v4_model_name),
+                getString(R.string.gigaam_v4_languages),
+                getString(R.string.gigaam_v4_model_description),
+                "гигаам v4",
+            ).any { it.contains(needle, ignoreCase = true) })) {
+            val installed = GigaAmV4Models.hasBundle(this)
+            if (onlyDownloaded && !installed) null else ModelAdapter.StreamingRow(
+                bytes = GigaAmV4Models.sizeBytes(this),
+                downloaded = installed,
+                active = installed && LiveDictation.enabled(this),
+                progress = streamingProgress,
+            )
+        } else null
 
         // Когда выбран конкретный язык, одноязычные модели идут первыми:
         // обученные на одном языке точнее многоязычных на нём, хотя их общий
@@ -3035,7 +3101,49 @@ class MainActivity : AppCompatActivity() {
             ),
             downloaded,
             active,
+            streaming,
         )
+    }
+
+    private fun canShowGigaAmV4() = BuildConfig.GIGAAM_V4_STREAMING &&
+        (languageFilter == null || languageFilter == "ru" || languageFilter == "en")
+
+    private fun selectGigaAmV4() {
+        AppPrefs.setGigaAmV4Dictation(this, true)
+        prepareEngine()
+        refreshModels()
+        renderDrawerFoot()
+    }
+
+    private fun onStreamingModelAction() {
+        if (streamingProgress != null) {
+            streamingDownload?.cancel()
+            return
+        }
+        if (GigaAmV4Models.hasBundle(this)) {
+            selectGigaAmV4()
+            return
+        }
+        streamingProgress = 0
+        refreshModels()
+        streamingDownload = lifecycleScope.launch {
+            try {
+                GigaAmV4Models.download(this@MainActivity) { percent ->
+                    withContext(Dispatchers.Main) {
+                        streamingProgress = percent
+                        refreshModels()
+                    }
+                }
+                selectGigaAmV4()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Snackbar.make(ui.root, R.string.gigaam_v4_download_failed, Snackbar.LENGTH_LONG).show()
+            } finally {
+                streamingProgress = null
+                refreshModels()
+            }
+        }
     }
 
     /**
@@ -3047,6 +3155,10 @@ class MainActivity : AppCompatActivity() {
      * модель с «90», обученная на английском.
      */
     private fun showModelAdvice() {
+        if (canShowGigaAmV4()) {
+            ui.pageModels.modelAdvice.setText(R.string.gigaam_v4_catalog_advice)
+            return
+        }
         val all = Catalog.models(this)
         fun bestFor(code: String) = all
             .filter { it.languageCount == 1 && code in it.languages }

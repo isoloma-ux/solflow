@@ -67,6 +67,7 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private const val WORK = "update-check"
 
         fun schedule(context: Context) {
+            if (BuildConfig.GIGAAM_V4_PILOT) return
             val request = PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS)
                 .setConstraints(
                     Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()

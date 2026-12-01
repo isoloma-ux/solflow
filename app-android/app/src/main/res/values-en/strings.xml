@@ -522,4 +522,13 @@
     <string name="trash_description">Deletions and restores sync through the selected cloud. Archives never expire automatically.</string>
     <string name="project_actions">Project actions</string>
     <string name="whatsnew_body_111">• Chinese, Korean, Japanese, German, French and Spanish interface languages.\n• Language search now works from the first letter, regardless of case.\n• More compact project menus, AI markers in project pickers, and clearer settings and About sections on mobile.\n• Project actions have icons; deletion is highlighted in red and requires confirmation.</string>
+    <string name="whatsnew_body_120">• GigaAM v4 transcribes Russian and English while you speak and inserts the finished text when you stop.\n• Download GigaAM v4 in Settings under Dictation.</string>
+    <string name="whatsnew_body_121">• GigaAM v4 is now listed under Models. Download and select it from the list.</string>
+    <string name="gigaam_v4_model_description">Streaming model for dictation. Text appears while you record.</string>
+    <string name="gigaam_v4_languages">Russian and English</string>
+    <string name="gigaam_v4_install">Download and select</string>
+    <string name="gigaam_v4_recordings_model">For recordings</string>
+    <string name="gigaam_v4_catalog_advice">Choose GigaAM v4 for Russian and English dictation. It recognizes speech while you record. For meetings and audio files, choose a model that supports the recording language.</string>
+    <string name="gigaam_v4_downloading">Downloading GigaAM v4 · %1$d%%</string>
+    <string name="gigaam_v4_download_failed">Could not download and verify GigaAM v4. Try again.</string>
 </resources>

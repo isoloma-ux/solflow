@@ -30,7 +30,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -53,6 +52,7 @@ class DictationService : Service() {
     private var lastDegraded: Boolean? = null
 
     private var recorder = AudioRecorder()
+    private var liveDictation: LiveDictation? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var levelJob: Job? = null
     private var keyboardJob: Job? = null
@@ -83,7 +83,11 @@ class DictationService : Service() {
         running = false
         keyboardJob?.cancel()
         levelJob?.cancel()
-        if (recorder.isRecording) recorder.stop()
+        liveDictation?.cancel()
+        if (recorder.isRecording) {
+            recorder.stop()
+            AudioSession.unmute(this)
+        }
         runCatching { windows.removeView(bubble) }
         hideSnoozeZone()
         scope.cancel()
@@ -338,6 +342,7 @@ class DictationService : Service() {
     // --- диктовка --------------------------------------------------------
 
     private fun toggle() {
+        if (bubble.state == BubbleView.State.PROCESSING) return
         if (recorder.isRecording) finishRecording() else beginRecording()
     }
 
@@ -345,10 +350,13 @@ class DictationService : Service() {
         // Режим микрофона и выбранное устройство могли поменяться в
         // настройках, пока сервис жил.
         recorder = AudioRecorder(AppPrefs.roomMode(this), MicDevices.preferred(this))
-        if (!recorder.start()) {
+        val live = LiveDictation.start(this, scope)
+        if (!recorder.start(live?.let { it::accept })) {
+            live?.cancel()
             toast(getString(R.string.mic_failed))
             return
         }
+        liveDictation = live
         AudioSession.playStart(this)
         AudioSession.mute(this)
         bubble.state = BubbleView.State.RECORDING
@@ -363,35 +371,32 @@ class DictationService : Service() {
 
     private fun finishRecording() {
         val pcm = recorder.stop()
+        val live = liveDictation
+        liveDictation = null
         AudioSession.unmute(this)
         levelJob?.cancel()
         bubble.state = BubbleView.State.PROCESSING
 
         val seconds = pcm.size.toFloat() / AudioRecorder.SAMPLE_RATE
         if (seconds < 0.3f) {
+            live?.cancel()
             bubble.state = BubbleView.State.IDLE
             updateVisibility()
             return
         }
 
         scope.launch {
-            val ready = Engine.ensureLoaded(this@DictationService)
-            val text = if (ready) {
-                withContext(Dispatchers.Default) {
-                    Engine.transcribe(
-                        pcm,
-                        AudioRecorder.SAMPLE_RATE,
-                        AppPrefs.removeFillers(this@DictationService),
-                    )
-                }
-            } else ""
-            Engine.scheduleUnload(this@DictationService)
+            val recognized = try {
+                LiveDictation.recognize(this@DictationService, pcm, live)
+            } finally {
+                bubble.state = BubbleView.State.IDLE
+                updateVisibility()
+            }
 
-            bubble.state = BubbleView.State.IDLE
-            updateVisibility()
-
+            if (recognized.fellBack) toast(getString(R.string.gigaam_v4_fallback))
+            val text = recognized.text
             if (text.isBlank()) {
-                toast(getString(if (ready) R.string.nothing_heard else R.string.no_model))
+                toast(getString(if (recognized.modelReady) R.string.nothing_heard else R.string.no_model))
                 return@launch
             }
 

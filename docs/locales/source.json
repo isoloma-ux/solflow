@@ -1,5 +1,10 @@
 {
   "desktop": {
+    "В каталоге моделей обновилась подсказка. Для потоковой диктовки на русском и английском она рекомендует GigaAM v4.": "The model catalog now recommends GigaAM v4 for streaming dictation in Russian and English.",
+    "Окно «Что нового» появляется один раз после обновления.": "The What’s New window appears once after an update.",
+    "GigaAM v4 распознаёт русский и английский во время диктовки и вставляет готовый текст после остановки.": "GigaAM v4 transcribes Russian and English while you speak and inserts the finished text when you stop.",
+    "Для диктовки на русском и английском выберите GigaAM v4. Она распознаёт речь во время записи. Для встреч и аудиофайлов выберите модель по языку записи.": "Choose GigaAM v4 for Russian and English dictation. It recognizes speech while you record. For meetings and audio files, choose a model that supports the recording language.",
+    "Потоковая диктовка на русском и английском. Для встреч и аудиофайлов используется выбранная обычная модель.": "Streaming dictation in Russian and English. Meetings and audio files use the selected standard model.",
     "Ширина бокового меню": "Sidebar width",
     "Потяните для изменения ширины; двойной щелчок — сброс": "Drag to resize; double-click to reset",
     "Все изменения сохранены": "All changes saved",
@@ -817,7 +822,12 @@
     "Проверить, не появилось ли новых моделей": "Check whether new models have appeared",
     "Поиск по названию или языку": "Search by name or language",
     "Что вы делали и что пошло не так": "What you were doing and what went wrong",
-    "Наверх": "Up"
+    "Наверх": "Up",
+    "Потоковая диктовка GigaAM v4": "GigaAM v4 live dictation",
+    "Русский и английский во время записи.": "See Russian and English text while recording.",
+    "Включить": "Enable",
+    "Выключить": "Disable",
+    "Обычная модель": "Standard model"
   },
   "guide": [
     {
@@ -1266,7 +1276,8 @@
     "Речь не распознана. Прежний текст и звук сохранены.": "Speech was not recognized. The previous transcript and audio have been preserved.",
     "Открыть Sol Flow": "Open Sol Flow",
     "Выйти": "Quit",
-    "Пробел": "Space"
+    "Пробел": "Space",
+    "GigaAM v4 недоступна. Использую обычную модель…": "GigaAM v4 is unavailable. Using the regular dictation model…"
   },
   "ios": {
     "Модель": "Model",
@@ -1581,6 +1592,19 @@
   },
   "ios_templates": [],
   "strings": [
+    "Streaming model for dictation. Text appears while you record.",
+    "Russian and English",
+    "Download and select",
+    "For recordings",
+    "Downloading GigaAM v4 · %1$d%%",
+    "Could not download and verify GigaAM v4. Try again.",
+    "The model catalog now recommends GigaAM v4 for streaming dictation in Russian and English.",
+    "GigaAM v4 is now listed under Models. Download and select it from the list.",
+    "Download GigaAM v4 in Settings under Dictation.",
+    "The What’s New window appears once after an update.",
+    "GigaAM v4 transcribes Russian and English while you speak and inserts the finished text when you stop.",
+    "Choose GigaAM v4 for Russian and English dictation. It recognizes speech while you record. For meetings and audio files, choose a model that supports the recording language.",
+    "Streaming dictation in Russian and English. Meetings and audio files use the selected standard model.",
     " If you need other languages too — {0}.",
     " · Bundled",
     " · No audio in cloud",
@@ -2020,6 +2044,7 @@
     "Didn't work out",
     "Didn't work out: %1$s",
     "Didn't work out: {0}",
+    "Disable",
     "Disable access to this project",
     "Disconnect",
     "Disconnect AI access",
@@ -2086,6 +2111,7 @@
     "Empty Trash from the menu or the Trash screen, with confirmation. Permanent deletion syncs through the selected cloud.",
     "Empty trash",
     "Empty trash?",
+    "Enable",
     "Enable cloud sync to use shared trash.",
     "Enable shared library?",
     "Enable sync",
@@ -2112,6 +2138,7 @@
     "Everything you dictate\nis saved here by day",
     "Excellent multilingual model",
     "Expand",
+    "See Russian and English text while recording.",
     "Explore branches and edit wording or structure as needed.",
     "Explore or edit branches; save changes or export an image.",
     "Explore the structure of a conversation",
@@ -2177,6 +2204,8 @@
     "German",
     "Getting ready",
     "GigaAM is the primary Russian model. Whisper Tiny is smaller; Base and Small are larger. Speed and accuracy depend on language and recording.",
+    "GigaAM v4 is unavailable. Using the regular dictation model…",
+    "GigaAM v4 live dictation",
     "Give AI access to a selected project",
     "Give people names — they go into the text and the export",
     "Glossary",
@@ -2836,6 +2865,7 @@
     "Speech recognition runs on your phone. Optional sync sends selected data to your cloud. Manage project access for AI here; connect an MCP client on your computer.",
     "Speech recognition turns audio into text. A desktop language model creates summaries and other results. External ChatGPT or Claude uses a separate MCP connection.",
     "Speech was not recognized. The previous transcript and audio have been preserved.",
+    "Standard model",
     "Start",
     "Start at boot",
     "Start typing a language",

@@ -21,6 +21,7 @@ class AudioRecorder(
 ) {
 
     private var record: AudioRecord? = null
+    private var reader: Thread? = null
     @Volatile private var recording = false
     private val collected = ByteArrayOutputStream()
 
@@ -32,7 +33,7 @@ class AudioRecorder(
         private set
 
     @SuppressLint("MissingPermission")
-    fun start(): Boolean {
+    fun start(onSamples: ((FloatArray) -> Unit)? = null): Boolean {
         val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL, ENCODING)
         if (minBuffer <= 0) return false
 
@@ -58,21 +59,29 @@ class AudioRecorder(
         }
 
         collected.reset()
+        try {
+            r.startRecording()
+        } catch (e: IllegalStateException) {
+            r.release()
+            return false
+        }
         record = r
         recording = true
-        r.startRecording()
 
-        Thread {
+        reader = Thread {
             val buf = ByteArray(minBuffer)
             while (recording) {
                 val n = r.read(buf, 0, buf.size)
                 if (n > 0) {
                     synchronized(collected) { collected.write(buf, 0, n) }
                     level = levelOf(buf, n)
+                    onSamples?.invoke(floatPcm(buf, n))
+                } else if (n < 0) {
+                    break
                 }
             }
             level = 0f
-        }.start()
+        }.also { it.start() }
 
         return true
     }
@@ -82,12 +91,20 @@ class AudioRecorder(
         recording = false
         record?.let {
             runCatching { it.stop() }
+            // Stop ends the in-flight read. Wait for its callback so the live
+            // stream receives exactly the same samples as the saved buffer.
+            reader?.join()
             it.release()
         }
         record = null
+        reader = null
 
         val bytes = synchronized(collected) { collected.toByteArray() }
-        val shorts = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        return floatPcm(bytes, bytes.size)
+    }
+
+    private fun floatPcm(bytes: ByteArray, count: Int): FloatArray {
+        val shorts = ByteBuffer.wrap(bytes, 0, count).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         val out = FloatArray(shorts.remaining())
         for (i in out.indices) {
             out[i] = shorts.get(i) / 32768.0f
