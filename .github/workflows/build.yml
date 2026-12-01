@@ -77,6 +77,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check the version across all platforms
+        run: python3 scripts/check-release-version.py
+
       - name: Bundled translations and language search
         run: |
           python3 scripts/build-ui-locales.py --check
@@ -228,6 +231,9 @@ jobs:
       - name: Build pinned Sherpa for GigaAM v4 and speaker diarization
         run: python ../../scripts/prepare-gigaam-v4.py --platform windows
 
+      - name: Stage the pinned Windows CPU diarizer and model
+        run: python ../../scripts/stage-desktop-nemotron.py --platform windows
+
       # Библиотека саммери: llama.cpp со своим ggml одной DLL за узким
       # шимом. Версия закреплена коммитом — сборка должна повторяться.
       - name: Библиотека саммери (llama)
@@ -269,23 +275,16 @@ jobs:
           # Прошлые сборки лежат в кеше вместе со своими установщиками —
           # чистим, иначе в артефакт уезжает и старая версия.
           rm -rf target/release/bundle/nsis
-          cargo build --release --locked --features gpu,gigaam-v4
-          PATH="$PWD/sherpa-v4/lib:$PWD/llama/lib:$PWD/target/release:$PATH" \
-            cargo test --release --locked --features gpu,gigaam-v4 --lib -- --test-threads=1
-          cp target/release/*.dll .
-          # The installed Sherpa and ONNX Runtime DLLs must match the headers and import libraries used above.
-          cp sherpa-v4/lib/*.dll .
-          # Свежая DLL саммери — ПОСЛЕ target: в кэшированном target/release
-          # лежит её прошлогодняя копия от упаковки, и она перетирала новую
-          # (проверено md5 установщиков 0.5.1 и 0.5.2 — байт в байт).
-          cp llama/lib/solflow_llama.dll .
-          ls -la solflow_llama.dll
-          ls -la *.dll
+          mkdir -p target
+          cargo build --release --locked --features gpu,gigaam-v4 --message-format=json-render-diagnostics > target/solflow-build.jsonl
+          python ../../scripts/stage-windows-runtime.py stage target/solflow-build.jsonl
+          cargo test --no-run --release --locked --features gpu,gigaam-v4 --lib --message-format=json-render-diagnostics > target/solflow-tests.jsonl
+          python ../../scripts/stage-windows-runtime.py test target/solflow-tests.jsonl
           tauri build --config tauri.gpu.conf.json --bundles nsis -- --locked --features gpu,gigaam-v4
 
       - name: Upgrade from the previous Sol Flow release on clean Windows
         shell: pwsh
-        timeout-minutes: 12
+        timeout-minutes: 25
         run: '& ../../scripts/check-windows-upgrade.ps1'
 
       - name: Verify Windows payload and record checksums

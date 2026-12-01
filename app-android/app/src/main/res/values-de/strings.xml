@@ -272,6 +272,7 @@
     <string name="meeting_import_failed">Audiodatei konnte nicht gelesen werden</string>
     <string name="meeting_diarize">Sprecher trennen</string>
     <string name="diarize_dialog_title">Wie viele Personen haben gesprochen\?</string>
+    <string name="diarize_manual_download_hint">Beim manuellen Auswählen der Sprecherzahl wird das CAM++-Modell (27 MB) heruntergeladen.</string>
     <string name="diarize_download_hint">Beim ersten Start wird ein Modell mit 27 MB heruntergeladen</string>
     <string name="diarize_auto">Automatisch erkennen</string>
     <string name="speaker_label">Sprecher %1$d</string>
@@ -520,12 +521,12 @@
     <string name="project_actions">Projektaktionen</string>
     <string name="whatsnew_body_111">• Oberflächensprachen Chinesisch, Koreanisch, Japanisch, Deutsch, Französisch und Spanisch.\n• Die Sprachsuche funktioniert jetzt ab dem ersten Buchstaben, unabhängig von Groß- und Kleinschreibung.\n• Kompaktere Projektmenüs, KI-Kennzeichnungen in der Projektauswahl sowie übersichtlichere Einstellungen und Info-Bereiche auf Mobilgeräten.\n• Projektaktionen haben Symbole; Löschen ist rot hervorgehoben und erfordert eine Bestätigung.</string>
     <string name="whatsnew_body_120">• GigaAM v4 erkennt Russisch und Englisch beim Diktieren und fügt den fertigen Text nach dem Anhalten ein.\n• Lade GigaAM v4 in den Einstellungen unter „Diktat“ herunter.</string>
+    <string name="whatsnew_body_130">• Wenn GigaAM v4 ausgewählt ist, transkribiert das Modell jetzt Besprechungen und Audiodateien auf Russisch und Englisch. Für die Spracherkennung genügt GigaAM v4.\n• Im Automatikmodus erkennt NVIDIA Nemotron 3, wer in einer Besprechung wann gesprochen hat.</string>
     <string name="whatsnew_body_121">• GigaAM v4 steht jetzt unter „Modelle“. Lade es direkt aus der Liste herunter und wähle es aus.</string>
-    <string name="gigaam_v4_model_description">Streaming-Modell für Diktate. Der Text erscheint während der Aufnahme.</string>
+    <string name="gigaam_v4_model_description">Erkennt Russisch und Englisch. Beim Diktieren erscheint der Text während der Aufnahme. Besprechungen und Audiodateien erhalten Zeitmarken für jede Äußerung.</string>
     <string name="gigaam_v4_languages">Russisch und Englisch</string>
     <string name="gigaam_v4_install">Herunterladen und auswählen</string>
-    <string name="gigaam_v4_recordings_model">Für Aufnahmen</string>
-    <string name="gigaam_v4_catalog_advice">Nutzen Sie GigaAM v4 für Diktate auf Russisch und Englisch. Das Modell erkennt Sprache schon während der Aufnahme. Wählen Sie für Besprechungen und Audiodateien ein Modell, das die Sprache der Aufnahme unterstützt.</string>
+    <string name="gigaam_v4_catalog_advice">Wählen Sie GigaAM v4 für Diktate, Besprechungen und Audiodateien auf Russisch und Englisch. Für andere Sprachen wählen Sie ein Modell, das die Sprache der Aufnahme unterstützt.</string>
     <string name="gigaam_v4_downloading">GigaAM v4 wird geladen · %1$d%%</string>
     <string name="gigaam_v4_download_failed">GigaAM v4 konnte nicht heruntergeladen und geprüft werden. Versuche es erneut.</string>
 </resources>

@@ -14,6 +14,8 @@ mod transcript_store;
 /// Без фичи `diarize` подставляется заглушка: sherpa-onnx собран не везде.
 #[cfg_attr(not(feature = "diarize"), path = "diarize_off.rs")]
 mod diarize;
+#[cfg(all(feature = "diarize", any(target_os = "macos", windows)))]
+mod nemotron;
 mod docx;
 mod engine;
 mod fetch;
@@ -260,6 +262,8 @@ const PHASE_BUSY: u8 = 5;
 
 struct AppState {
     engine: Arc<Engine>,
+    // Serialize lazy GGUF loads, explicit model switches and removal.
+    model_change: Mutex<()>,
     recorder: Recorder,
     #[cfg(feature = "gigaam-v4")]
     live_dictation: Mutex<Option<gigaam_v4::Live>>,
@@ -284,32 +288,63 @@ fn model_path(app: &AppHandle) -> Option<std::path::PathBuf> {
         .active_model
         .clone()
         .map(|f| models.join(f))
-        .filter(|p| p.exists());
+        .filter(|p| p.is_file() && p.file_name().is_some_and(|n| n != models::SUMMARY_MODEL_FILE));
     chosen.or_else(|| Engine::find_model(&models))
 }
 
-/// Поднимает модель, если её выгрузили по таймеру. Делает это в фоне:
-/// GGUF грузится секунды, а человек в этот момент уже говорит.
-pub(crate) fn ensure_model_loaded(app: AppHandle) {
+fn using_v4(app: &AppHandle) -> bool {
+    #[cfg(feature = "gigaam-v4")]
+    { gigaam_v4::enabled(app) }
+    #[cfg(not(feature = "gigaam-v4"))]
+    { let _ = app; false }
+}
+
+fn load_gguf_locked(app: &AppHandle) -> anyhow::Result<()> {
     let state = app.state::<AppState>();
     *state.last_used.lock().unwrap() = Instant::now();
-    if state.engine.is_loaded() {
-        return;
+    let path = model_path(app).ok_or_else(|| anyhow::anyhow!(lang::t(app, "Модель речи не выбрана")))?;
+    if state.engine.is_loaded()
+        && state.engine.model_name.lock().unwrap().as_deref() == path.file_stem().and_then(|s| s.to_str())
+    {
+        return Ok(());
     }
-    std::thread::spawn(move || {
-        let state = app.state::<AppState>();
-        if state.engine.is_loaded() {
-            return;
-        }
-        if let Some(path) = model_path(&app) {
-            log::info!("модель поднимается обратно в память");
-            let use_gpu = state.settings.lock().unwrap().use_gpu;
-            if let Err(e) = state.engine.load(&path, use_gpu) {
-                log::error!("модель не поднялась: {e}");
+    let gpu = state.settings.lock().unwrap().use_gpu;
+    state.engine.load(&path, gpu)
+}
+
+pub(crate) fn load_selected_gguf(app: &AppHandle) -> anyhow::Result<()> {
+    let state = app.state::<AppState>();
+    let _guard = state.model_change.lock().unwrap();
+    load_gguf_locked(app)
+}
+
+fn warm_selected_model(app: AppHandle) {
+    if !using_v4(&app) {
+        std::thread::spawn(move || {
+            if let Err(error) = load_selected_gguf(&app) {
+                log::warn!("модель не загрузилась: {error}");
             }
             emit_state(&app, None);
-        }
-    });
+        });
+    }
+}
+
+// Marker and preference changes take effect on the next recognition job.
+fn change_speech_choice<T>(app: &AppHandle, change: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+    let state = app.state::<AppState>();
+    let _guard = state.model_change.lock().unwrap();
+    let previous = state.phase.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |p|
+        matches!(p, PHASE_READY | PHASE_NO_MODEL).then_some(PHASE_LOADING)
+    ).map_err(|_| anyhow::anyhow!(lang::t(app, "Дождитесь завершения текущей операции")))?;
+    emit_state(app, None);
+    let result = change();
+    let next = if result.is_err() { previous }
+        else if using_v4(app) || model_path(app).is_some() { PHASE_READY }
+        else { PHASE_NO_MODEL };
+    state.phase.store(next, Ordering::SeqCst);
+    emit_state(app, None);
+    let _ = app.emit("solflow-models", ());
+    result
 }
 
 /// Иконка в меню-баре появляется и исчезает по настройке. Без неё окно
@@ -421,18 +456,17 @@ fn emit_state(app: &AppHandle, detail: Option<String>) {
     let state = app.state::<AppState>();
     let phase = state.phase.load(Ordering::SeqCst);
     let hotkey_text = state.settings.lock().unwrap().hotkey.clone();
-    let model = state.engine.model_name.lock().unwrap().clone();
     #[cfg(feature = "gigaam-v4")]
-    let model = {
-        let streaming = match phase {
-            PHASE_REC_UI | PHASE_REC_HOTKEY => state.live_dictation.lock().unwrap().is_some(),
-            _ => gigaam_v4::enabled(app),
-        };
-        if streaming {
-            Some("GigaAM v4".to_string())
-        } else {
-            model
-        }
+    let streaming = match phase {
+        PHASE_REC_UI | PHASE_REC_HOTKEY => state.live_dictation.lock().unwrap().is_some(),
+        _ => using_v4(app),
+    };
+    #[cfg(not(feature = "gigaam-v4"))]
+    let streaming = false;
+    let (model, device) = if streaming {
+        (Some("GigaAM v4".to_string()), Some("CPU".to_string()))
+    } else {
+        (state.engine.model_name.lock().unwrap().clone(), state.engine.device_label())
     };
     let event = StateEvent {
         phase: phase_name(phase).to_string(),
@@ -441,7 +475,7 @@ fn emit_state(app: &AppHandle, detail: Option<String>) {
         accessibility: paste::accessibility_granted(),
         hotkey_label: hotkey::label(app, &hotkey_text),
         hotkey: hotkey_text,
-        device: state.engine.device_label(),
+        device,
     };
     let _ = app.emit("solflow-state", event);
 }
@@ -528,7 +562,7 @@ fn start_recording(app: &AppHandle, from_hotkey: bool) {
             spawn_level_loop(app.clone());
             // Модель могла уйти из памяти по таймеру — поднимаем её, пока
             // человек говорит, чтобы к остановке она уже была на месте.
-            ensure_model_loaded(app.clone());
+            warm_selected_model(app.clone());
         }
         Err(e) => {
             log::error!("микрофон: {e}");
@@ -569,7 +603,7 @@ fn stop_and_process(app: &AppHandle) {
             #[cfg(feature = "gigaam-v4")]
             let capture = Arc::new(capture);
             #[cfg(feature = "gigaam-v4")]
-            if let Some(live) = live {
+            let failure = if let Some(live) = live {
                 match live.finish(capture.clone()) {
                     Ok(text) => {
                         log::info!("GigaAM v4 live dictation finished");
@@ -578,14 +612,13 @@ fn stop_and_process(app: &AppHandle) {
                         }
                         return Ok(text);
                     }
-                    Err(error) => {
-                        log::warn!("GigaAM v4 live dictation failed: {error}");
-                        emit_state(&app, Some(lang::t(&app, "GigaAM v4 недоступна. Использую обычную модель…")));
-                    }
+                    Err(error) => Some(error),
                 }
-            }
+            } else { None };
+            #[cfg(not(feature = "gigaam-v4"))]
+            let failure = None;
             let pcm = capture.to_16k();
-            let result = state.engine.transcribe_raw(&pcm);
+            let result = transcribe_gguf(&app, &pcm, failure);
             if keep_audio {
                 recorded = Some(pcm);
             }
@@ -1042,7 +1075,30 @@ fn history_audio(app: AppHandle, at: i64) -> Result<Vec<u8>, String> {
     std::fs::read(history::audio_path(&app, at)).map_err(|_| "записи нет".to_string())
 }
 
-/// Расшифровать сохранённый звук заново — например, другой моделью.
+fn transcribe_gguf(app: &AppHandle, pcm: &[f32], v4_failure: Option<anyhow::Error>) -> anyhow::Result<String> {
+    let state = app.state::<AppState>();
+    let _guard = state.model_change.lock().unwrap();
+    if let Some(error) = v4_failure {
+        log::warn!("GigaAM v4: {error}");
+        if model_path(app).is_none() { return Err(error); }
+        emit_state(app, Some(lang::t(app, "GigaAM v4 недоступна. Использую обычную модель…")));
+    }
+    load_gguf_locked(app)?;
+    state.engine.transcribe_raw(pcm)
+}
+
+fn transcribe_saved_pcm(app: &AppHandle, pcm: &[f32]) -> anyhow::Result<String> {
+    #[cfg(feature = "gigaam-v4")]
+    if using_v4(app) {
+        let result = gigaam_v4::Session::open_installed(app).and_then(|mut session| {
+            session.accept(pcm, wav::SAMPLE_RATE)?;
+            session.finish()
+        });
+        return result.or_else(|error| transcribe_gguf(app, pcm, Some(error)));
+    }
+    transcribe_gguf(app, pcm, None)
+}
+
 #[tauri::command]
 fn history_retranscribe(app: AppHandle, at: i64) {
     std::thread::spawn(move || {
@@ -1056,16 +1112,9 @@ fn history_retranscribe(app: AppHandle, at: i64) {
             return;
         };
 
-        ensure_model_loaded(app.clone());
         let state = app.state::<AppState>();
-        for _ in 0..60 {
-            if state.engine.is_loaded() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(500));
-        }
         let settings = state.settings.lock().unwrap().clone();
-        match state.engine.transcribe_raw(&pcm) {
+        match transcribe_saved_pcm(&app, &pcm) {
             Ok(original) => {
                 let clean = cleanup::clean_with(&original, settings.remove_fillers);
                 let formatted = dictation::format(&app, &clean, settings.coherent_dictation);
@@ -1119,8 +1168,7 @@ fn history_clear(app: AppHandle) {
 
 #[tauri::command]
 fn list_models(app: AppHandle) -> Vec<models::ModelRow> {
-    let state = app.state::<AppState>();
-    let active = state.settings.lock().unwrap().active_model.clone();
+    let active = model_path(&app).and_then(|p| p.file_name()?.to_str().map(str::to_owned));
     app.state::<models::ModelStore>().rows(&app, &active)
 }
 
@@ -1191,46 +1239,62 @@ fn cancel_model(app: AppHandle, filename: String) {
 }
 
 #[tauri::command]
-fn delete_model(app: AppHandle, filename: String) {
-    app.state::<models::ModelStore>().delete(&app, &filename);
-    let _ = app.emit("solflow-models", ());
-}
-
-/// Переключение активной модели: настройка сохраняется, модель грузится в
-/// фоне — окно живёт, статус показывает загрузку.
-#[tauri::command]
-fn set_active_model(app: AppHandle, filename: String) {
-    let state = app.state::<AppState>();
-    {
-        let mut s = state.settings.lock().unwrap();
-        s.active_model = Some(filename.clone());
-        settings::save(&app, &s);
-    }
-    state.phase.store(PHASE_LOADING, Ordering::SeqCst);
-    emit_state(&app, None);
-    let _ = app.emit("solflow-models", ());
-
-    let app = app.clone();
-    std::thread::spawn(move || {
+async fn delete_model(app: AppHandle, filename: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
         let state = app.state::<AppState>();
-        let path = app
-            .path()
-            .app_data_dir()
-            .map(|d| d.join("models").join(&filename))
-            .unwrap_or_default();
-        let use_gpu = state.settings.lock().unwrap().use_gpu;
-        match state.engine.load(&path, use_gpu) {
-            Ok(()) => state.phase.store(PHASE_READY, Ordering::SeqCst),
-            Err(e) => {
-                state.phase.store(PHASE_NO_MODEL, Ordering::SeqCst);
-                emit_state(&app, Some(format!("{e}")));
-                let _ = app.emit("solflow-models", ());
-                return;
-            }
+        let _guard = state.model_change.lock().unwrap();
+        let path = app.state::<models::ModelStore>().speech_file(&app, &filename)?;
+        if !path.exists() { return Ok(()); }
+        let selected = model_path(&app).as_ref() == Some(&path);
+        if selected && !using_v4(&app) {
+            anyhow::bail!(lang::t(&app, "Сначала выберите другую модель речи"));
         }
+        let loaded = state.engine.model_name.lock().unwrap().as_deref()
+            == path.file_stem().and_then(|s| s.to_str());
+        let inference = meetings::inference_gate(&app);
+        let _job = if loaded && state.engine.is_loaded() {
+            // A GGUF-backed meeting may still need the same session for its
+            // next segment, even if v4 was enabled after the job started.
+            let job = inference.try_lock().map_err(|_| anyhow::anyhow!(lang::t(&app, "Дождитесь завершения текущей операции")))?;
+            state.engine.unload();
+            Some(job)
+        } else { None };
+        let mut settings = state.settings.lock().unwrap();
+        if settings.active_model.as_deref() == Some(&filename) {
+            let updated = settings::Settings { active_model: None, ..settings.clone() };
+            settings::save_checked(&app, &updated)?;
+            *settings = updated;
+        }
+        drop(settings);
+        std::fs::remove_file(&path)?;
+        if loaded { *state.engine.model_name.lock().unwrap() = None; }
         emit_state(&app, None);
         let _ = app.emit("solflow-models", ());
-    });
+        Ok(())
+    }).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_active_model(app: AppHandle, filename: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || change_speech_choice(&app, || {
+        let state = app.state::<AppState>();
+        let path = app.state::<models::ModelStore>().speech_file(&app, &filename)?;
+        let inference = meetings::inference_gate(&app);
+        let _job = inference.try_lock().map_err(|_| anyhow::anyhow!(lang::t(&app, "Дождитесь завершения текущей операции")))?;
+        let gpu = state.settings.lock().unwrap().use_gpu;
+        state.engine.load(&path, gpu)?;
+        {
+            let mut settings = state.settings.lock().unwrap();
+            let updated = settings::Settings { active_model: Some(filename), ..settings.clone() };
+            settings::save_checked(&app, &updated)?;
+            *settings = updated;
+        }
+        // Persist the fallback before turning streaming off. Restarting
+        // between the two writes still yields a usable speech model.
+        #[cfg(feature = "gigaam-v4")]
+        if using_v4(&app) { gigaam_v4::write_enabled(&app, false)?; }
+        Ok(())
+    })).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
 
 // --- команды встреч --------------------------------------------------------
@@ -1508,7 +1572,7 @@ fn set_use_gpu(app: AppHandle, enabled: bool) {
     }
     let state = app.state::<AppState>();
     state.engine.unload();
-    ensure_model_loaded(app);
+    warm_selected_model(app);
 }
 
 /// Асинхронная нарочно: синхронные команды Tauri идут по главному потоку, а
@@ -1564,8 +1628,8 @@ fn meeting_diarize(app: AppHandle, id: i64, speakers: i32) {
 
 /// Сколько мегабайт качать под разделение и скачаны ли они уже.
 #[tauri::command]
-fn diarize_status(app: AppHandle) -> (bool, u64) {
-    (diarize::models_ready(&app), diarize::DOWNLOAD_MB)
+fn diarize_status(app: AppHandle) -> (bool, u64, bool) {
+    (diarize::models_ready(&app), diarize::DOWNLOAD_MB, diarize::has_nemotron(0))
 }
 
 #[tauri::command]
@@ -2022,6 +2086,7 @@ pub fn run() {
             settings::save(app.handle(), &loaded_settings);
             let state = AppState {
                 engine: Arc::new(Engine::new()),
+                model_change: Mutex::new(()),
                 recorder: Recorder::spawn(),
                 #[cfg(feature = "gigaam-v4")]
                 live_dictation: Mutex::new(None),
@@ -2100,32 +2165,19 @@ pub fn run() {
                     .unwrap_or_default();
                 let _ = std::fs::create_dir_all(&models);
 
-                // Активная модель из настроек; если её ещё нет на диске —
-                // первый попавшийся gguf, как раньше.
-                let preferred = state
-                    .settings
-                    .lock()
-                    .unwrap()
-                    .active_model
-                    .clone()
-                    .map(|f| models.join(f))
-                    .filter(|p| p.exists());
-                match preferred.or_else(|| Engine::find_model(&models)) {
-                    Some(path) => {
-                        state.phase.store(PHASE_LOADING, Ordering::SeqCst);
-                        emit_state(&handle, None);
-                        let use_gpu = state.settings.lock().unwrap().use_gpu;
-                        match state.engine.load(&path, use_gpu) {
-                            Ok(()) => state.phase.store(PHASE_READY, Ordering::SeqCst),
-                            Err(e) => {
-                                state.phase.store(PHASE_NO_MODEL, Ordering::SeqCst);
-                                emit_state(&handle, Some(format!("{e}")));
-                                return;
-                            }
+                let _guard = state.model_change.lock().unwrap();
+                if using_v4(&handle) {
+                    state.phase.store(PHASE_READY, Ordering::SeqCst);
+                } else if model_path(&handle).is_some() {
+                    state.phase.store(PHASE_LOADING, Ordering::SeqCst);
+                    emit_state(&handle, None);
+                    match load_gguf_locked(&handle) {
+                        Ok(()) => state.phase.store(PHASE_READY, Ordering::SeqCst),
+                        Err(e) => {
+                            state.phase.store(PHASE_NO_MODEL, Ordering::SeqCst);
+                            emit_state(&handle, Some(e.to_string()));
+                            return;
                         }
-                    }
-                    None => {
-                        state.phase.store(PHASE_NO_MODEL, Ordering::SeqCst);
                     }
                 }
                 emit_state(&handle, None);

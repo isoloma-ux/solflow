@@ -1,4 +1,7 @@
 {
+  "Choosing a speaker count downloads the 27 MB CAM++ model.": "Al elegir el número de hablantes se descarga el modelo CAM++ de 27 MB.",
+  "When selected, GigaAM v4 now transcribes meetings and audio files in Russian and English. Only GigaAM v4 is needed for recognition.": "Si seleccionas GigaAM v4, ahora también transcribe reuniones y archivos de audio en ruso e inglés. Para el reconocimiento basta con GigaAM v4.",
+  "In Auto mode, NVIDIA Nemotron 3 identifies who spoke when in a meeting.": "En el modo automático, NVIDIA Nemotron 3 identifica quién habló en cada momento de la reunión.",
   "Streaming model for dictation. Text appears while you record.": "Modelo de dictado en tiempo real. El texto aparece mientras grabas.",
   "Russian and English": "Ruso e inglés",
   "Download and select": "Descargar y seleccionar",
@@ -1759,5 +1762,12 @@
   "← All meetings": "← Todas las reuniones",
   "← Back": "← Atrás",
   "−10 s": "−10 s",
-  "⌥Space": "⌥Space"
+  "⌥Space": "⌥Space",
+  "Choose a model for the language of your recording. GigaAM v4 supports Russian and English.": "Elige un modelo para el idioma de la grabación. GigaAM v4 admite ruso e inglés.",
+  "Dictation, meetings and audio files in Russian and English.": "Dictado, reuniones y archivos de audio en ruso e inglés.",
+  "Choose a speech model under Models.": "Selecciona un modelo de reconocimiento de voz en «Modelos».",
+  "No speech model selected": "No se ha seleccionado ningún modelo de reconocimiento de voz",
+  "Select another speech model first": "Selecciona primero otro modelo de reconocimiento de voz",
+  "Recognizes Russian and English. Dictation text appears as you speak. Meetings and audio files include timestamps for each phrase.": "Reconoce ruso e inglés. El texto del dictado aparece mientras hablas. Las reuniones y los archivos de audio incluyen marcas de tiempo por frase.",
+  "Choose GigaAM v4 for Russian and English dictation, meetings, and audio files. For other languages, choose a model that supports the recording language.": "Elige GigaAM v4 para dictados, reuniones y archivos de audio en ruso e inglés. Para otros idiomas, elige un modelo que admita el idioma de la grabación."
 }

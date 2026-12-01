@@ -394,8 +394,9 @@
               <button class="tool-button icon-button" id="meetSpeakers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.5a3 3 0 0 1 0 5.6M20.5 19a5 5 0 0 0-3.5-4.8"/></svg><span id="meetSpeakersLabel">Говорящие ▾</span></button>
               <div id="speakersMenu" class="lang-panel menu" hidden>
                 <button class="lang-row" data-speakers="0">
-                  <span class="lang-name">Определить самой</span>
+                  <span class="lang-name"><strong id="speakersAutoModel" hidden>NVIDIA Nemotron 3</strong><span>Определить самой</span><span id="speakersAutoRange" hidden> (1–8)</span></span>
                 </button>
+                <p class="lang-empty" id="speakersManualHint" hidden></p>
                 <button class="lang-row" data-speakers="1"><span class="lang-name">Один</span></button>
                 <button class="lang-row" data-speakers="2">
                   <span class="lang-name">Двое</span>
@@ -597,6 +598,7 @@
             </button>
         </div>
 
+        <p class="muted small" id="modelActionError" role="alert" hidden></p>
         <div id="modelPilot"></div>
         <p class="kicker list-head" id="topHead">Что взять</p>
         <p class="muted small" id="modelAdvice"></p>
@@ -905,8 +907,8 @@
           <p class="kicker group-head">Модель и память</p>
           <div class="perm" id="gigaamV4Row" hidden>
             <div class="perm-text">
-              <p class="perm-title">Потоковая диктовка GigaAM v4</p>
-              <p class="muted small">Русский и английский во время записи.</p>
+              <p class="perm-title">GigaAM v4</p>
+              <p class="muted small">Диктовка, встречи и аудиофайлы на русском и английском.</p>
               <p class="muted small" id="gigaamV4Status" role="status"></p>
             </div>
             <button type="button" class="pill-inset" id="gigaamV4Action">Скачать</button>
@@ -1217,7 +1219,7 @@
           <div class="perm">
             <div class="perm-text">
               <p class="perm-title">Как это устроено</p>
-              <p class="muted small">
+              <p class="muted small" id="engineCredits">
                 Распознавание — transcribe.cpp с моделями GigaAM и Whisper,
                 разделение голосов — sherpa-onnx, интерфейс — Tauri.
                 Открытые проекты, за которые спасибо их авторам
@@ -1266,6 +1268,10 @@
         <div class="intro-body">
           <p class="intro-title" id="whatsnewTitle"></p>
           <div class="whatsnew-scroll">
+          <div data-whatsnew-version="1.3.0"><ul class="whatsnew-list">
+            <li>Выбранная GigaAM v4 теперь расшифровывает встречи и аудиофайлы на русском и английском. Для этого достаточно одной модели GigaAM v4.</li>
+            <li>В режиме «Авто» модель NVIDIA Nemotron 3 определяет, кто и когда говорил на встрече.</li>
+          </ul></div>
           <div data-whatsnew-version="1.2.1"><ul class="whatsnew-list"><li>В каталоге моделей обновилась подсказка. Для потоковой диктовки на русском и английском она рекомендует GigaAM v4.</li></ul></div>
           <div data-whatsnew-version="1.2.0"><ul class="whatsnew-list">
             <li>GigaAM v4 распознаёт русский и английский во время диктовки и вставляет готовый текст после остановки.</li>

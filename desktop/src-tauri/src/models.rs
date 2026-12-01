@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 
+pub const SUMMARY_MODEL_FILE: &str = "Qwen3-4B-Q4_K_M.gguf";
+
 #[derive(Deserialize)]
 struct Catalog {
     mirrors: Vec<String>,
@@ -140,14 +142,16 @@ impl ModelStore {
             .catalog
             .models
             .iter()
-            .filter_map(|m| {
-                let file = Self::default_file(m)?;
+            .flat_map(|model| model.files.iter().map(move |file| (model, file)))
+            .filter_map(|(m, file)| {
                 let path = dir.join(&file.filename);
                 let downloaded = path.exists()
                     && path.metadata().map(|md| md.len() == file.size_bytes).unwrap_or(false);
+                let recommended = Self::default_file(m).is_some_and(|f| f.filename == file.filename);
+                if !recommended && !downloaded { return None; }
                 Some(ModelRow {
-                    id: m.id.clone(),
-                    name: m.name.clone(),
+                    id: if recommended { m.id.clone() } else { format!("{}:{}", m.id, file.quant) },
+                    name: if recommended { m.name.clone() } else { format!("{} ({})", m.name, file.quant) },
                     description: if english && !m.description_en.is_empty() {
                         m.description_en.clone()
                     } else {
@@ -187,17 +191,11 @@ impl ModelStore {
             })
             .collect();
         // Активная и скачанные сверху, дальше по точности.
-        let accuracy: HashMap<String, u32> = self
-            .catalog
-            .models
-            .iter()
-            .map(|m| (m.id.clone(), m.accuracy_score))
-            .collect();
         rows.sort_by_key(|r| {
             (
                 !r.active,
                 !r.downloaded,
-                std::cmp::Reverse(accuracy.get(&r.id).copied().unwrap_or(0)),
+                std::cmp::Reverse(r.accuracy),
             )
         });
         rows
@@ -327,8 +325,11 @@ impl ModelStore {
         }
     }
 
-    pub fn delete(&self, app: &AppHandle, filename: &str) {
-        let _ = std::fs::remove_file(Self::models_dir(app).join(filename));
+    pub fn speech_file(&self, app: &AppHandle, filename: &str) -> Result<PathBuf> {
+        if !self.catalog.models.iter().any(|m| m.files.iter().any(|f| f.filename == filename)) {
+            return Err(anyhow!("модель не найдена"));
+        }
+        Ok(Self::models_dir(app).join(filename))
     }
 }
 

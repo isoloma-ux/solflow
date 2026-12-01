@@ -161,7 +161,8 @@ class AboutActivity : AppCompatActivity() {
             val stat = StatFs(filesDir.absolutePath)
             stat.availableBytes / (1024 * 1024 * 1024.0)
         }.getOrDefault(0.0)
-        val model = ModelStore.activeFile(this)?.name ?: getString(R.string.no_model)
+        val model = if (LiveDictation.enabled(this)) getString(R.string.gigaam_v4_model_name)
+            else ModelStore.activeFile(this)?.name ?: getString(R.string.no_model)
         return buildString {
             appendLine(getString(R.string.report_header))
             appendLine()

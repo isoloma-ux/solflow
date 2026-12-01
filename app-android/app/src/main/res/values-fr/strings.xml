@@ -272,6 +272,7 @@
     <string name="meeting_import_failed">Impossible de lire le fichier audio</string>
     <string name="meeting_diarize">Séparer les locuteurs</string>
     <string name="diarize_dialog_title">Combien de personnes parlaient \?</string>
+    <string name="diarize_manual_download_hint">Le choix manuel du nombre de personnes déclenche le téléchargement du modèle CAM++ (27 Mo).</string>
     <string name="diarize_download_hint">Le premier lancement télécharge un modèle de 27 Mo</string>
     <string name="diarize_auto">Détecter automatiquement</string>
     <string name="speaker_label">Locuteur %1$d</string>
@@ -520,12 +521,12 @@
     <string name="project_actions">Actions du projet</string>
     <string name="whatsnew_body_111">• Langues d’interface : chinois, coréen, japonais, allemand, français et espagnol.\n• La recherche de langue fonctionne dès la première lettre, sans distinction de majuscules.\n• Menus de projets plus compacts, indicateurs IA dans les sélecteurs de projet et sections Réglages et À propos plus claires sur mobile.\n• Les actions des projets ont des icônes ; la suppression est en rouge et exige une confirmation.</string>
     <string name="whatsnew_body_120">• GigaAM v4 reconnaît le russe et l’anglais pendant la dictée et insère le texte final à l’arrêt.\n• Téléchargez GigaAM v4 dans la section Dictée des paramètres.</string>
+    <string name="whatsnew_body_130">• Une fois sélectionné, GigaAM v4 transcrit aussi les réunions et les fichiers audio en russe et en anglais. GigaAM v4 suffit pour la reconnaissance vocale.\n• En mode automatique, NVIDIA Nemotron 3 détermine qui a parlé et à quel moment de la réunion.</string>
     <string name="whatsnew_body_121">• GigaAM v4 figure désormais dans « Modèles ». Téléchargez-le et sélectionnez-le depuis la liste.</string>
-    <string name="gigaam_v4_model_description">Modèle de dictée en continu. Le texte apparaît pendant l’enregistrement.</string>
+    <string name="gigaam_v4_model_description">Reconnaît le russe et l’anglais. Le texte de la dictée apparaît pendant que vous parlez. Chaque phrase des réunions et des fichiers audio est horodatée.</string>
     <string name="gigaam_v4_languages">Russe et anglais</string>
     <string name="gigaam_v4_install">Télécharger et sélectionner</string>
-    <string name="gigaam_v4_recordings_model">Pour les enregistrements</string>
-    <string name="gigaam_v4_catalog_advice">Choisissez GigaAM v4 pour la dictée en russe et en anglais. Le modèle reconnaît la parole pendant l’enregistrement. Pour les réunions et les fichiers audio, choisissez un modèle qui prend en charge la langue de l’enregistrement.</string>
+    <string name="gigaam_v4_catalog_advice">Choisissez GigaAM v4 pour les dictées, les réunions et les fichiers audio en russe et en anglais. Pour les autres langues, choisissez un modèle adapté à la langue de l’enregistrement.</string>
     <string name="gigaam_v4_downloading">Téléchargement de GigaAM v4 · %1$d%%</string>
     <string name="gigaam_v4_download_failed">Impossible de télécharger et de vérifier GigaAM v4. Réessayez.</string>
 </resources>

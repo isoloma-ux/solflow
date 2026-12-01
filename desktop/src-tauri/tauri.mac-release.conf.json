@@ -1,7 +1,25 @@
 {
   "bundle": {
     "macOS": {
-      "frameworks": ["llama/lib/libsolflow_llama.dylib"]
+      "frameworks": [
+        "llama/lib/libsolflow_llama.dylib",
+        "nemotron/Contents/Frameworks/libggml-base.0.dylib",
+        "nemotron/Contents/Frameworks/libggml-blas.0.dylib",
+        "nemotron/Contents/Frameworks/libggml-cpu.0.dylib",
+        "nemotron/Contents/Frameworks/libggml-metal.0.dylib",
+        "nemotron/Contents/Frameworks/libggml.0.dylib",
+        "nemotron/Contents/Frameworks/libllama-common.0.dylib",
+        "nemotron/Contents/Frameworks/libllama.0.dylib",
+        "nemotron/Contents/Frameworks/libnemo_speech_asr.dylib",
+        "nemotron/Contents/Frameworks/libnemo_speech_nmt.dylib",
+        "nemotron/Contents/Frameworks/libnemo_speech_speechlm.dylib",
+        "nemotron/Contents/Frameworks/libnemo_speech_text_normalization.dylib",
+        "nemotron/Contents/Frameworks/libnemo_speech_tts.1.dylib"
+      ],
+      "files": {
+        "MacOS/solflow-nemotron": "nemotron/Contents/MacOS/solflow-nemotron",
+        "Resources/nemotron": "nemotron/Contents/Resources/nemotron"
+      }
     }
   }
 }

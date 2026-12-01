@@ -17,8 +17,14 @@ private:
     const char *value;
 };
 
-std::unique_ptr<char, decltype(&sf_gigaam_v4_free_text)> read_text(jlong session) {
-    return {sf_gigaam_v4_text(reinterpret_cast<void *>(session)), &sf_gigaam_v4_free_text};
+jbyteArray utf8_bytes(JNIEnv *env, const char *text) {
+    if (!text) return nullptr;
+    const auto size = static_cast<jsize>(std::strlen(text));
+    auto bytes = env->NewByteArray(size);
+    if (bytes && size > 0) {
+        env->SetByteArrayRegion(bytes, 0, size, reinterpret_cast<const jbyte *>(text));
+    }
+    return bytes;
 }
 
 void recognition_error(JNIEnv *env) {
@@ -62,14 +68,16 @@ extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_handy_voice_GigaAmV4Native_nativeText(JNIEnv *env, jobject, jlong session) {
     // The Sherpa result is UTF-8. Decode it in Kotlin instead of passing
     // standard UTF-8 into JNI's modified UTF-8 NewStringUTF contract.
-    const auto text = read_text(session);
-    if (!text) return nullptr;
-    const auto size = static_cast<jsize>(std::strlen(text.get()));
-    auto bytes = env->NewByteArray(size);
-    if (bytes && size > 0) {
-        env->SetByteArrayRegion(bytes, 0, size, reinterpret_cast<const jbyte *>(text.get()));
-    }
-    return bytes;
+    const std::unique_ptr<char, decltype(&sf_gigaam_v4_free_text)> text(
+        sf_gigaam_v4_text(reinterpret_cast<void *>(session)), &sf_gigaam_v4_free_text);
+    return utf8_bytes(env, text.get());
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_handy_voice_GigaAmV4Native_nativeTimed(JNIEnv *env, jobject, jlong session) {
+    const std::unique_ptr<const char, decltype(&sf_gigaam_v4_free_json)> json(
+        sf_gigaam_v4_json(reinterpret_cast<void *>(session)), &sf_gigaam_v4_free_json);
+    return utf8_bytes(env, json.get());
 }
 
 extern "C" JNIEXPORT void JNICALL

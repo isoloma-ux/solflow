@@ -14,6 +14,9 @@ pub fn models_ready(_app: &tauri::AppHandle) -> bool {
     false
 }
 
+pub fn has_nemotron(_num_speakers: i32) -> bool { false }
+pub fn ready_for(_app: &tauri::AppHandle, _num_speakers: i32) -> bool { false }
+
 pub fn download(
     _app: &tauri::AppHandle,
     _on_progress: &dyn Fn(u8),

@@ -73,10 +73,7 @@ internal class ModelAdapter(
         when {
             isActive -> {
                 holder.state.visibility = View.VISIBLE
-                holder.state.setText(
-                    if (LiveDictation.enabled(ctx) && GigaAmV4Models.hasBundle(ctx)) R.string.gigaam_v4_recordings_model
-                    else R.string.active,
-                )
+                holder.state.setText(R.string.active)
             }
             isDownloaded -> {
                 holder.state.visibility = View.VISIBLE

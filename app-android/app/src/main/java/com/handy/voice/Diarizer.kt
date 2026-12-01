@@ -2,6 +2,7 @@ package com.handy.voice
 
 import android.content.Context
 import android.util.Log
+import com.handy.voice.SpeakerAttribution.Turn
 import com.k2fsa.sherpa.onnx.FastClusteringConfig
 import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarization
 import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarizationConfig
@@ -143,8 +144,8 @@ object Diarizer {
 
     // --- сам разбор -------------------------------------------------------
 
-    /** Отрезок «этот человек говорил тут», в секундах всей записи. */
-    private data class Turn(val start: Float, val end: Float, val speaker: Int)
+    fun readyFor(context: Context, numSpeakers: Int): Boolean =
+        (numSpeakers == 0 && BuildConfig.NEMOTRON_DIARIZATION) || modelsReady(context)
 
     /**
      * Прогоняет диаризацию по WAV встречи и возвращает найденное число
@@ -161,6 +162,40 @@ object Diarizer {
         val segments = MeetingStore.loadTranscript(context, meetingId)
         if (segments.isEmpty()) error("расшифровки нет")
 
+        val turns = WavReader(MeetingStore.audioFile(context, meetingId)).use { wav ->
+            if (numSpeakers == 0 && BuildConfig.NEMOTRON_DIARIZATION) {
+                Nemotron.turns(context, wav, onProgress, isCancelled)
+            } else {
+                camPlusTurns(context, wav, numSpeakers, onProgress, isCancelled)
+            }
+        }
+        if (isCancelled()) error("отменено")
+
+        val (labels, speakerCount) = SpeakerAttribution.assign(
+            segments.map { it.start to it.end },
+            turns,
+        )
+        check(speakerCount > 0) { "голоса не найдены; прежняя разметка сохранена" }
+        val labelled = segments.zip(labels).map { (s, label) -> s.copy(speaker = label.speaker, voices = label.voices, speakerReview = label.speaker == null) }
+        val backup = TranscriptFiles.Draft(MeetingStore.dir(context, meetingId))
+        val rawTurns = org.json.JSONArray()
+        for (turn in turns) rawTurns.put(org.json.JSONArray(listOf(turn.start, turn.end, turn.speaker)))
+        TranscriptFiles.atomicWrite(File(backup.version, "diarization-turns.json"), rawTurns.toString().toByteArray(Charsets.UTF_8))
+        if (isCancelled()) error("отменено")
+        Log.i(
+            TAG,
+            "диаризация: отрезков ${turns.size} " +
+                "(голосов в отрезках ${turns.map { it.speaker }.distinct().size}), " +
+                "реплик ${labelled.size}, говорящих в репликах $speakerCount",
+        )
+        MeetingStore.saveTranscript(context, meetingId, labelled)
+        return speakerCount
+    }
+
+    private fun camPlusTurns(
+        context: Context, wav: WavReader, numSpeakers: Int,
+        onProgress: (Int) -> Unit, isCancelled: () -> Boolean,
+    ): List<Turn> {
         val segModel = ensureSegmentation(context).absolutePath
         val embModel = embFile(context).absolutePath
 
@@ -181,31 +216,8 @@ object Diarizer {
             ),
         )
 
-        try {
-            val turns = WavReader(MeetingStore.audioFile(context, meetingId)).use { wav ->
-                diarizeWindowed(embModel, wav, sd, numSpeakers, onProgress, isCancelled)
-            }
-            if (isCancelled()) error("отменено")
-
-            val (labels, speakerCount) = SpeakerAttribution.assign(
-                segments.map { it.start to it.end },
-                turns.map { SpeakerAttribution.Turn(it.start, it.end, it.speaker) },
-            )
-            check(speakerCount > 0) { "голоса не найдены; прежняя разметка сохранена" }
-            val labelled = segments.zip(labels).map { (s, label) -> s.copy(speaker = label.speaker, voices = label.voices, speakerReview = label.speaker == null) }
-            val backup = TranscriptFiles.Draft(MeetingStore.dir(context, meetingId))
-            val rawTurns = org.json.JSONArray()
-            for (turn in turns) rawTurns.put(org.json.JSONArray(listOf(turn.start, turn.end, turn.speaker)))
-            TranscriptFiles.atomicWrite(File(backup.version, "diarization-turns.json"), rawTurns.toString().toByteArray(Charsets.UTF_8))
-            if (isCancelled()) error("отменено")
-            Log.i(
-                TAG,
-                "диаризация: отрезков ${turns.size} " +
-                    "(голосов в отрезках ${turns.map { it.speaker }.distinct().size}), " +
-                    "реплик ${labelled.size}, говорящих в репликах $speakerCount",
-            )
-            MeetingStore.saveTranscript(context, meetingId, labelled)
-            return speakerCount
+        return try {
+            diarizeWindowed(embModel, wav, sd, numSpeakers, onProgress, isCancelled)
         } finally {
             sd.release()
         }

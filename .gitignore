@@ -79,3 +79,6 @@ desktop/src-tauri/target-local-check/
 /checks/
 /tcpp
 /app-android/app/src/main/jniLibs
+
+# Verified NVIDIA binaries and model staged for desktop release packaging
+/desktop/src-tauri/nemotron/

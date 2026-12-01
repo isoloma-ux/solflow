@@ -37,10 +37,9 @@ import kotlinx.coroutines.sync.withLock
  * двух часов — десять минут счёта, и системе нельзя дать убить процесс
  * на полпути.
  *
- * Запись пишется на диск по мере поступления — см. [WavWriter]. Расшифровка
- * идёт в два прохода по файлу: сначала по энергиям кадров ищутся паузы для
- * разрезов, потом куски по очереди читаются с диска и распознаются. Целиком
- * файл в память не поднимается никогда.
+ * [WavWriter] сохраняет звук по мере поступления. GigaAM v4 читает WAV
+ * последовательно и ставит отметки времени по токенам. Для GGUF сначала
+ * ищем паузы, затем распознаём отрезки. Оба пути читают файл частями.
  */
 class MeetingService : Service() {
 
@@ -329,66 +328,25 @@ class MeetingService : Service() {
     }
 
     private suspend fun transcribe(meeting: Meeting) {
-        if (!Engine.ensureLoaded(this)) error("модель не загрузилась")
-
+        val useV4 = LiveDictation.enabled(this)
         WavReader(MeetingStore.audioFile(this, meeting.id)).use { wav ->
-            val sr = AudioRecorder.SAMPLE_RATE
-            val frame = Segmenter.frameSamples(sr)
-            val total = wav.totalSamples
-            if (total < sr / 2) error("запись пустая")
-
+            if (wav.totalSamples < AudioRecorder.SAMPLE_RATE / 2) error("запись пустая")
             val draft = TranscriptFiles.Draft(MeetingStore.dir(this, meeting.id))
             MeetingStore.save(this, meeting.copy(state = Meeting.STATE_TRANSCRIBING))
             notifyChange()
 
-            // Первый проход: энергии кадров всего файла. Для двух часов это
-            // 360 тысяч float — копейки по сравнению с самим звуком.
-            val frames = (total / frame).toInt()
-            val loud = FloatArray(frames)
-            val block = frame * 500
-            var f = 0
-            var offset = 0L
-            while (f < frames) {
-                currentCoroutineContext().ensureActive()
-                val pcm = wav.read(offset, block)
-                check(pcm.size >= frame) { "Unexpected end of audio" }
-                var o = 0
-                while (o + frame <= pcm.size && f < frames) {
-                    loud[f++] = Segmenter.frameEnergy(pcm, o, frame)
-                    o += frame
-                }
-                offset += o
-            }
-
-            val cuts = if (total <= (24f * sr).toLong()) emptyList() else Segmenter.cutFrames(loud)
-            val bounds = (listOf(0) + cuts + listOf(frames)).map { it.toLong() * frame }
-            val ranges = bounds.zipWithNext().filter { (a, b) -> b - a > frame * 5 }
-
-            // Второй проход: куски читаются с диска и распознаются по одному.
-            // Черновик и исходный ответ модели — отдельно от прежнего текста.
             val segments = mutableListOf<MeetingSegment>()
             val rawSegments = mutableListOf<MeetingSegment>()
-            for ((index, range) in ranges.withIndex()) {
-                val (from, to) = range
-                currentCoroutineContext().ensureActive()
-                val pcm = wav.read(from, (to - from).toInt())
-                val rawText = Engine.transcribeSegment(pcm)
-                currentCoroutineContext().ensureActive()
-                rawSegments += MeetingSegment(from.toFloat() / sr, to.toFloat() / sr, rawText)
-                val text = TextCleanup.clean(
-                    rawText,
-                    AppPrefs.removeFillers(this),
-                )
-                if (text.isNotBlank()) {
-                    segments += MeetingSegment(
-                        start = from.toFloat() / sr,
-                        end = to.toFloat() / sr,
-                        text = text,
-                    )
+            val dropFillers = AppPrefs.removeFillers(this)
+            fun checkpoint(rows: List<MeetingSegment>) {
+                rawSegments += rows
+                for (row in rows) {
+                    val text = TextCleanup.clean(row.text, dropFillers)
+                    if (text.isNotBlank()) segments += row.copy(text = text)
                 }
                 draft.checkpoint(MeetingStore.encodeTranscript(segments), MeetingStore.encodeTranscript(rawSegments))
-
-                val pct = ((index + 1) * 100 / ranges.size).coerceIn(0, 100)
+            }
+            fun reportProgress(pct: Int) {
                 if (progress[meeting.id] != pct) {
                     progress[meeting.id] = pct
                     notifyProgress(meeting, pct)
@@ -396,6 +354,11 @@ class MeetingService : Service() {
                 }
             }
 
+            if (useV4) {
+                GigaAmV4Meetings.transcribe(this, wav, ::checkpoint, ::reportProgress)
+            } else {
+                transcribeCatalogModel(wav, ::checkpoint, ::reportProgress)
+            }
             currentCoroutineContext().ensureActive()
             check(segments.isNotEmpty()) { "Speech not recognized; previous transcript and audio preserved" }
             draft.commit()
@@ -407,9 +370,54 @@ class MeetingService : Service() {
             }
             // Модель отработала пачку — дальше её судьбу решает настройка
             // «держать модель в памяти».
-            Engine.scheduleUnload(this)
+            if (!useV4) Engine.scheduleUnload(this)
 
             notifyDone(meeting)
+        }
+    }
+
+    private suspend fun transcribeCatalogModel(
+        wav: WavReader,
+        checkpoint: (List<MeetingSegment>) -> Unit,
+        reportProgress: (Int) -> Unit,
+    ) {
+        check(Engine.ensureLoaded(this)) { "модель не загрузилась" }
+        val sr = AudioRecorder.SAMPLE_RATE
+        val frame = Segmenter.frameSamples(sr)
+        val total = wav.totalSamples
+        // Первый проход: энергии кадров всего файла. Для двух часов это
+        // 360 тысяч float — копейки по сравнению с самим звуком.
+        val frames = (total / frame).toInt()
+        val loud = FloatArray(frames)
+        val block = frame * 500
+        var f = 0
+        var offset = 0L
+        while (f < frames) {
+            currentCoroutineContext().ensureActive()
+            val pcm = wav.read(offset, block)
+            check(pcm.size >= frame) { "Unexpected end of audio" }
+            var o = 0
+            while (o + frame <= pcm.size && f < frames) {
+                loud[f++] = Segmenter.frameEnergy(pcm, o, frame)
+                o += frame
+            }
+            offset += o
+        }
+
+        val cuts = if (total <= (24f * sr).toLong()) emptyList() else Segmenter.cutFrames(loud)
+        val bounds = (listOf(0) + cuts + listOf(frames)).map { it.toLong() * frame }
+        val ranges = bounds.zipWithNext().filter { (a, b) -> b - a > frame * 5 }
+
+        // Второй проход: куски читаются с диска и распознаются по одному.
+        // Черновик и исходный ответ модели — отдельно от прежнего текста.
+        for ((index, range) in ranges.withIndex()) {
+            val (from, to) = range
+            currentCoroutineContext().ensureActive()
+            val pcm = wav.read(from, (to - from).toInt())
+            val rawText = Engine.transcribeSegment(pcm)
+            currentCoroutineContext().ensureActive()
+            checkpoint(listOf(MeetingSegment(from.toFloat() / sr, to.toFloat() / sr, rawText)))
+            reportProgress((index + 1) * 100 / ranges.size)
         }
     }
 
@@ -553,7 +561,7 @@ class MeetingService : Service() {
         val meeting = MeetingStore.load(this, id) ?: return
 
         progress[id] = 0
-        phase[id] = if (Diarizer.modelsReady(this)) {
+        phase[id] = if (Diarizer.readyFor(this, numSpeakers)) {
             R.string.meeting_state_diarizing
         } else {
             R.string.meeting_state_downloading
@@ -562,7 +570,7 @@ class MeetingService : Service() {
 
         jobs[id] = scope.launch {
             val result = runCatching {
-                if (!Diarizer.modelsReady(this@MeetingService)) {
+                if (!Diarizer.readyFor(this@MeetingService, numSpeakers)) {
                     Diarizer.download(
                         this@MeetingService,
                         onProgress = { pct ->

@@ -649,6 +649,8 @@ body.selecting .meet-check { opacity: 1; }
 /* Меню форматов — та же панель, что у языков, но без поиска. */
 .lang-panel.menu { width: 200px; padding: 6px; }
 .lang-panel.menu .lang-row .bullet { display: none; }
+#speakersAutoModel { display: block; font-weight: 600; }
+#speakersManualHint { border-top: 1px solid var(--hairline); padding-bottom: 2px; }
 
 /* Перетаскивание файла: кнопка импорта на время превращается в поле. */
 .drop-target {

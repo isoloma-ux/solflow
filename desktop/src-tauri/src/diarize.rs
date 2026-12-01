@@ -179,6 +179,17 @@ pub fn models_ready(app: &tauri::AppHandle) -> bool {
     embedding_file(app).metadata().map(|m| m.len()).unwrap_or(0) == EMB_BYTES
 }
 
+pub fn has_nemotron(num_speakers: i32) -> bool {
+    #[cfg(any(target_os = "macos", windows))]
+    { crate::nemotron::Bundle::installed_for(num_speakers).is_some() }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    { let _ = num_speakers; false }
+}
+
+pub fn ready_for(app: &tauri::AppHandle, num_speakers: i32) -> bool {
+    has_nemotron(num_speakers) || models_ready(app)
+}
+
 /// Докачка эмбеддинг-модели — тем же способом, что и модели распознавания.
 pub fn download(
     app: &tauri::AppHandle,
@@ -244,6 +255,12 @@ pub fn run(
 ) -> Result<Vec<(f32, f32, usize)>> {
     if segments.is_empty() {
         return Err(anyhow!("расшифровки нет"));
+    }
+    // Nemotron estimates its own speaker count. A requested count uses the
+    // existing clustering engine, which supports that constraint.
+    #[cfg(any(target_os = "macos", windows))]
+    if let Some(bundle) = crate::nemotron::Bundle::installed_for(num_speakers) {
+        return bundle.diarize(audio, on_progress, cancelled);
     }
     let seg_model = ensure_segmentation(app)?;
     let emb_model = embedding_file(app);
