@@ -129,8 +129,11 @@ foreach ($file in $fixtures.Keys) {
 
 if ([version]$version -ge [version]'1.3.0') {
     $speechCheck = Join-Path $PSScriptRoot 'check-desktop-speech.py'
-    $options = if ($CandidateDirectory) { @() } else { @('--test-gigaam') }
-    & python $speechCheck --installed $installation @options
+    if ($CandidateDirectory) {
+        & python $speechCheck --installed $installation
+    } else {
+        & python $speechCheck --installed $installation --test-gigaam
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Speech inference failed after the upgrade.' }
 }
 
