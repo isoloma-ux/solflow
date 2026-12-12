@@ -6,10 +6,14 @@
 //! сшиваются в общих по эмбеддингам голосов. Иначе двухчасовая встреча не
 //! влезает в память, а нумерация говорящих в разных окнах не совпадает.
 
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))] // Other hosts only exercise the pipe protocol in tests.
+pub(crate) mod worker;
+
 use std::ffi::{c_char, c_void, CString};
 use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, ensure, Result};
 
 use crate::wav::{WavReader, SAMPLE_RATE};
 
@@ -116,6 +120,7 @@ extern "C" {
     fn SherpaOnnxDestroySpeakerEmbeddingExtractor(p: *const c_void);
     fn SherpaOnnxSpeakerEmbeddingExtractorDim(p: *const c_void) -> i32;
     fn SherpaOnnxSpeakerEmbeddingExtractorCreateStream(p: *const c_void) -> *const c_void;
+    fn SherpaOnnxSpeakerEmbeddingExtractorIsReady(p: *const c_void, stream: *const c_void) -> i32;
     fn SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(
         p: *const c_void,
         stream: *const c_void,
@@ -143,6 +148,13 @@ struct Extractor(*const c_void);
 impl Drop for Extractor {
     fn drop(&mut self) {
         unsafe { SherpaOnnxDestroySpeakerEmbeddingExtractor(self.0) }
+    }
+}
+
+struct EmbeddingStream(*const c_void);
+impl Drop for EmbeddingStream {
+    fn drop(&mut self) {
+        unsafe { SherpaOnnxDestroyOnlineStream(self.0) }
     }
 }
 
@@ -267,18 +279,23 @@ pub fn run(
     if !models_ready(app) {
         return Err(anyhow!("модель голосов не скачана"));
     }
-    let turns = turns_of(
-        audio,
-        &seg_model,
-        &emb_model,
-        num_speakers,
-        on_progress,
-        cancelled,
-    )?;
-    if cancelled() {
-        return Err(anyhow!("отменено"));
+    #[cfg(windows)]
+    return worker::run(audio, &seg_model, &emb_model, num_speakers, on_progress, cancelled);
+    #[cfg(not(windows))]
+    {
+        let turns = turns_of(
+            audio,
+            &seg_model,
+            &emb_model,
+            num_speakers,
+            on_progress,
+            cancelled,
+        )?;
+        if cancelled() {
+            return Err(anyhow!("отменено"));
+        }
+        Ok(turns.into_iter().map(|t| (t.start, t.end, t.speaker)).collect())
     }
-    Ok(turns.into_iter().map(|t| (t.start, t.end, t.speaker)).collect())
 }
 
 /// Косинусная близость голосов в двух записях — для проверки, различает ли
@@ -308,7 +325,7 @@ pub fn voice_similarity(a: &Path, b: &Path, emb_model: &Path) -> Result<f32> {
             #[cfg(feature = "gigaam-v4")]
             confidence: -2.0,
         }];
-        Ok(speaker_embedding(&extractor, &samples, &whole, 0))
+        speaker_embedding(&extractor, &samples, &whole, 0)
     };
     Ok(cosine(&embed(a)?, &embed(b)?))
 }
@@ -410,6 +427,7 @@ fn diarize_windowed(
     let sr = SAMPLE_RATE as u64;
     let window = WINDOW_SEC as u64 * sr;
     let total = wav.total_samples;
+    ensure!(total > 0, "в записи нет аудиоданных");
     let single_window = total <= window * 12 / 10;
     let windows = if single_window {
         1
@@ -467,11 +485,12 @@ fn diarize_windowed(
         if result.is_null() {
             return Err(anyhow!("диаризация не отработала"));
         }
-        let local = collect_segments(result);
+        let local = collect_segments(result, samples.len() as f32 / sr as f32);
         unsafe { SherpaOnnxOfflineSpeakerDiarizationDestroyResult(result) };
         if cancelled() {
             return Ok(Vec::new());
         }
+        let local = local?;
 
         for s in &local {
             local_turns.push((
@@ -492,7 +511,7 @@ fn diarize_windowed(
         for speaker in speakers {
             embeddings.push((
                 (w, speaker as usize),
-                speaker_embedding(&extractor, &samples, &local, speaker),
+                speaker_embedding(&extractor, &samples, &local, speaker)?,
             ));
         }
     }
@@ -523,20 +542,47 @@ fn diarize_windowed(
         .collect())
 }
 
-fn collect_segments(result: *const c_void) -> Vec<CSegment> {
+fn collect_segments(result: *const c_void, duration: f32) -> Result<Vec<CSegment>> {
     unsafe {
         let count = SherpaOnnxOfflineSpeakerDiarizationResultGetNumSegments(result);
-        if count <= 0 {
-            return Vec::new();
+        // A window lasts at most 12 minutes. Bound the native slice before
+        // dereferencing it, even if a damaged runtime reports an absurd size.
+        ensure!((0..=100_000).contains(&count), "Sherpa вернула неверное число фрагментов");
+        if count == 0 {
+            return Ok(Vec::new());
         }
         let ptr = SherpaOnnxOfflineSpeakerDiarizationResultSortByStartTime(result);
-        if ptr.is_null() {
-            return Vec::new();
-        }
-        let out = std::slice::from_raw_parts(ptr, count as usize).to_vec();
+        ensure!(!ptr.is_null(), "Sherpa не вернула фрагменты");
+        let mut out = std::slice::from_raw_parts(ptr, count as usize).to_vec();
         SherpaOnnxOfflineSpeakerDiarizationDestroySegment(ptr);
-        out
+        validate_segments(&mut out, duration)?;
+        Ok(out)
     }
+}
+
+fn validate_segments(segments: &mut [CSegment], duration: f32) -> Result<()> {
+    for s in segments {
+        ensure!(
+            s.speaker >= 0 && s.start.is_finite() && s.end.is_finite()
+                && s.start >= 0.0 && s.start < duration && s.end > s.start,
+            "Sherpa вернула некорректную разметку"
+        );
+        // The last acoustic frame may extend past the end of the WAV window.
+        s.end = s.end.min(duration);
+    }
+    Ok(())
+}
+
+fn embedding_dim(dim: i32) -> Result<usize> {
+    // Conservative upper bound for the bundled CAM++ extractor.
+    ensure!((1..=4096).contains(&dim), "некорректная размерность вектора голоса");
+    Ok(dim as usize)
+}
+
+fn validate_embedding(vector: &[f32]) -> Result<()> {
+    let norm_squared: f32 = vector.iter().map(|x| x * x).sum();
+    ensure!(norm_squared.is_finite() && norm_squared > 0.0, "некорректный вектор голоса");
+    Ok(())
 }
 
 /// Эмбеддинг говорящего по его самым длинным репликам, до десяти секунд.
@@ -545,14 +591,17 @@ fn speaker_embedding(
     samples: &[f32],
     local: &[CSegment],
     speaker: i32,
-) -> Vec<f32> {
+) -> Result<Vec<f32>> {
     let sr = SAMPLE_RATE as f32;
     let mut speech: Vec<&CSegment> = local.iter().filter(|s| s.speaker == speaker).collect();
     speech.sort_by(|a, b| (b.end - b.start).total_cmp(&(a.end - a.start)));
     let mut need = (EMBED_SPEECH_SEC * sr) as usize;
 
     unsafe {
+        let dim = embedding_dim(SherpaOnnxSpeakerEmbeddingExtractorDim(extractor.0))?;
         let stream = SherpaOnnxSpeakerEmbeddingExtractorCreateStream(extractor.0);
+        ensure!(!stream.is_null(), "не удалось создать поток для разбора голоса");
+        let stream = EmbeddingStream(stream);
         for s in speech {
             if need == 0 {
                 break;
@@ -562,7 +611,7 @@ fn speaker_embedding(
             let take = (to - from).min(need);
             if take > 0 {
                 SherpaOnnxOnlineStreamAcceptWaveform(
-                    stream,
+                    stream.0,
                     SAMPLE_RATE as i32,
                     samples[from..from + take].as_ptr(),
                     take as i32,
@@ -570,18 +619,19 @@ fn speaker_embedding(
                 need -= take;
             }
         }
-        SherpaOnnxOnlineStreamInputFinished(stream);
-        let dim = SherpaOnnxSpeakerEmbeddingExtractorDim(extractor.0) as usize;
-        let raw = SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(extractor.0, stream);
-        let out = if raw.is_null() {
-            vec![0.0; dim]
-        } else {
-            let v = std::slice::from_raw_parts(raw, dim).to_vec();
-            SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(raw);
-            v
-        };
-        SherpaOnnxDestroyOnlineStream(stream);
-        out
+        SherpaOnnxOnlineStreamInputFinished(stream.0);
+        // ComputeEmbedding has no output length. Its contract requires a
+        // ready stream before we may assume that it returned dim samples.
+        ensure!(
+            SherpaOnnxSpeakerEmbeddingExtractorIsReady(extractor.0, stream.0) > 0,
+            "недостаточно речи для разбора голоса"
+        );
+        let raw = SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding(extractor.0, stream.0);
+        ensure!(!raw.is_null(), "Sherpa не вернула вектор голоса");
+        let out = std::slice::from_raw_parts(raw, dim).to_vec();
+        SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding(raw);
+        validate_embedding(&out)?;
+        Ok(out)
     }
 }
 
@@ -754,4 +804,53 @@ fn cluster(points: &[&[f32]], speech_sec: &[f32], num_speakers: i32) -> Vec<usiz
             .unwrap_or(0);
     }
     labels
+}
+
+#[cfg(test)]
+mod native_result_tests {
+    use super::*;
+
+    fn segment(start: f32, end: f32, speaker: i32) -> CSegment {
+        CSegment {
+            start,
+            end,
+            speaker,
+            #[cfg(feature = "gigaam-v4")]
+            confidence: -2.0,
+        }
+    }
+
+    #[test]
+    fn accepts_silence_and_overlapping_speech_with_a_partial_last_frame() {
+        validate_segments(&mut [], 3.0).unwrap();
+        let mut turns = [segment(0.0, 2.0, 0), segment(1.0, 3.01, 1)];
+        validate_segments(&mut turns, 3.0).unwrap();
+        assert_eq!((turns[0].end, turns[1].start, turns[1].end), (2.0, 1.0, 3.0));
+    }
+
+    #[test]
+    fn rejects_the_window_if_any_turn_is_invalid() {
+        for bad in [
+            segment(f32::NAN, 1.0, 0),
+            segment(0.0, f32::INFINITY, 0),
+            segment(-0.2, 1.0, 0),
+            segment(2.0, 2.0, 1),
+            segment(3.0, 3.1, 0),
+            segment(0.1, 1.0, -1),
+        ] {
+            assert!(validate_segments(&mut [segment(0.0, 1.0, 0), bad], 3.0).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_dimensions_and_unusable_embeddings() {
+        assert_eq!(embedding_dim(192).unwrap(), 192);
+        for dim in [-1, 0, i32::MAX] {
+            assert!(embedding_dim(dim).is_err());
+        }
+        assert!(validate_embedding(&[0.0, -0.5, 0.8]).is_ok());
+        for bad in [0.0, f32::INFINITY, f32::NAN, f32::MAX] {
+            assert!(validate_embedding(&[0.0, bad]).is_err());
+        }
+    }
 }

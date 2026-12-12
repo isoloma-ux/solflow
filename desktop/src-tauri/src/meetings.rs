@@ -1161,6 +1161,25 @@ impl Downsampler {
 mod tests {
     use super::{Downsampler, SAMPLE_RATE};
 
+    #[test]
+    fn speaker_metadata_failure_restores_previous_or_partial_transcript() {
+        use crate::transcript_store::{read_visible, TranscriptDraft};
+        for name in ["transcript.json", "transcript.partial.json"] {
+            let meeting = tempfile::tempdir().unwrap();
+            let path = meeting.path();
+            std::fs::write(path.join(name), b"previous").unwrap();
+            let draft = TranscriptDraft::begin(path).unwrap();
+            std::fs::create_dir(path.join("meta.json")).unwrap(); // Force rename failure.
+            assert!(draft.save_speakers(b"new", b"names").is_err());
+            assert_eq!(read_visible(path).unwrap(), b"previous");
+            std::fs::remove_dir(path.join("meta.json")).unwrap();
+            let retry = TranscriptDraft::begin(path).unwrap();
+            retry.save_speakers(b"new", b"names").unwrap();
+            assert_eq!(read_visible(path).unwrap(), b"new");
+            assert_eq!(std::fs::read(path.join("meta.json")).unwrap(), b"names");
+        }
+    }
+
     fn tone(src: usize, seconds: usize) -> Vec<f32> {
         (0..src * seconds)
             .map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / src as f32).sin())
@@ -1913,60 +1932,67 @@ pub fn autotitle(app: &AppHandle, id: i64) {
 /// поверх.
 pub fn diarize(app: &AppHandle, id: i64, num_speakers: i32) {
     let state = app.state::<MeetingState>();
+    let flag = Arc::new(AtomicBool::new(false));
     {
         let mut cancel = state.cancel.lock().unwrap();
-        if cancel.contains_key(&id) {
-            return;
-        }
-        cancel.insert(id, Arc::new(AtomicBool::new(false)));
+        let mut phase = state.phase.lock().unwrap();
+        if cancel.contains_key(&id) || phase.contains_key(&id) { return; }
+        cancel.insert(id, flag.clone());
+        phase.insert(id, "speaker_queue");
     }
-    state.progress.lock().unwrap().insert(id, 0);
-    state.phase.lock().unwrap().insert(
-        id,
-        if crate::diarize::ready_for(app, num_speakers) {
-            "diarizing"
-        } else {
-            "downloading"
-        },
-    );
     notify(app);
-
     let app = app.clone();
     std::thread::spawn(move || {
-        let result = diarize_job(&app, id, num_speakers);
         let state = app.state::<MeetingState>();
-
-        match result {
-            Ok(speakers) => {
-                if let Some(mut m) = load_meta(&app, id) {
-                    m.speakers = speakers as u32;
-                    m.names = (0..speakers).map(|i| (i.to_string(), String::new())).collect(); // Blank names are sync tombstones.
-                    save_meta(&app, id, &m);
+        let cancelled = || flag.load(Ordering::Relaxed);
+        // Share the existing inference queue. In particular two simultaneous
+        // downloads must not truncate the same embedding.part file.
+        let result = (|| -> Result<()> {
+            crate::sync::wait_for_prior_sync(&app, &cancelled)?;
+            let _guard = loop {
+                if cancelled() { return Err(anyhow!("отменено")); }
+                match state.engine_gate.try_lock() {
+                    Ok(guard) => break guard,
+                    Err(std::sync::TryLockError::WouldBlock) =>
+                        std::thread::sleep(std::time::Duration::from_millis(100)),
+                    Err(std::sync::TryLockError::Poisoned(_)) =>
+                        return Err(anyhow!("движок недоступен")),
                 }
+            };
+            let mut trace = crate::report::SpeakerTrace::new(
+                num_speakers, crate::diarize::has_nemotron(num_speakers));
+            let result = diarize_job(&app, id, num_speakers, &mut trace, &cancelled);
+            if result.is_ok() || cancelled() {
+                crate::report::SpeakerTrace::clear(&app);
+            } else {
+                trace.failed = true;
+                trace.mark(&app, trace.stage);
             }
-            Err(e) => {
-                log::error!("диаризация не удалась: {e}");
-                let _ = app.emit("solflow-diarize-failed", format!("{e}"));
-            }
-        }
-        state.cancel.lock().unwrap().remove(&id);
+            result
+        })();
+
         state.progress.lock().unwrap().remove(&id);
         state.phase.lock().unwrap().remove(&id);
+        state.cancel.lock().unwrap().remove(&id);
+        let event = match result {
+            Ok(()) => serde_json::json!({"id":id, "status":"done"}),
+            Err(_) if cancelled() => serde_json::json!({"id":id, "status":"cancelled"}),
+            Err(e) => {
+                log::error!("диаризация не удалась: {e}");
+                serde_json::json!({"id":id, "status":"failed", "error":e.to_string()})
+            }
+        };
+        let _ = app.emit("solflow-diarize-result", event);
         notify(&app);
     });
 }
 
-fn diarize_job(app: &AppHandle, id: i64, num_speakers: i32) -> Result<usize> {
+fn diarize_job(
+    app: &AppHandle, id: i64, num_speakers: i32, trace: &mut crate::report::SpeakerTrace,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<()> {
+    use crate::report::SpeakerStage;
     let state = app.state::<MeetingState>();
-    let cancelled = || {
-        state
-            .cancel
-            .lock()
-            .unwrap()
-            .get(&id)
-            .map(|f| f.load(Ordering::Relaxed))
-            .unwrap_or(true)
-    };
     let report = |pct: u8| {
         let changed = state.progress.lock().unwrap().insert(id, pct) != Some(pct);
         if changed {
@@ -1975,12 +2001,17 @@ fn diarize_job(app: &AppHandle, id: i64, num_speakers: i32) -> Result<usize> {
     };
 
     if !crate::diarize::ready_for(app, num_speakers) {
-        crate::diarize::download(app, &report, &cancelled)?;
-        state.phase.lock().unwrap().insert(id, "diarizing");
+        trace.mark(app, SpeakerStage::Download);
+        state.phase.lock().unwrap().insert(id, "downloading");
         report(0);
-        notify(app);
+        crate::diarize::download(app, &report, cancelled)?;
     }
-
+    if cancelled() { return Err(anyhow!("отменено")); }
+    trace.mark(app, SpeakerStage::Analyze);
+    // Nemotron doesn't report partial progress. Don't display a frozen 0%.
+    state.progress.lock().unwrap().remove(&id);
+    state.phase.lock().unwrap().insert(id, "diarizing");
+    notify(app);
     let segments = load_transcript(app, id);
     if segments.is_empty() {
         return Err(anyhow!("расшифровки нет"));
@@ -1993,20 +2024,35 @@ fn diarize_job(app: &AppHandle, id: i64, num_speakers: i32) -> Result<usize> {
         &bounds,
         num_speakers,
         &report,
-        &cancelled,
+        cancelled,
     )?;
-
+    if cancelled() { return Err(anyhow!("отменено")); }
+    trace.mark(app, SpeakerStage::Assign);
     let (assignments, count) = crate::speaker_attribution::assign(&bounds, &turns);
     if count == 0 { return Err(anyhow!("голоса не найдены; прежняя разметка сохранена")); }
     if cancelled() { return Err(anyhow!("отменено")); }
+    if load_transcript(app, id) != segments {
+        return Err(anyhow!("расшифровка изменилась; откройте запись заново"));
+    }
     let labelled: Vec<Segment> = segments.into_iter().zip(assignments)
         .map(|(s, label)| Segment { spk: label.speaker, spk_review: label.speaker.is_none(), voices: label.voices, ..s }).collect();
     // Keep the old labels/names and original acoustic turns locally, without
     // changing the sync allowlist or splitting words by approximate timing.
     let backup = crate::transcript_store::TranscriptDraft::begin(&dir(app, id))?;
     crate::transcript_store::atomic_write(&backup.version.join("diarization-turns.json"), &serde_json::to_vec(&turns)?)?;
-    save_transcript(app, id, &labelled)?;
-    Ok(count)
+    if cancelled() { return Err(anyhow!("отменено")); }
+    trace.mark(app, SpeakerStage::Save);
+    let mut m = load_meta(app, id).ok_or_else(|| anyhow!("встреча пропала"))?;
+    m.speakers = count as u32;
+    m.names = (0..count).map(|i| (i.to_string(), String::new())).collect(); // Sync tombstones.
+    m.updated = now_ms();
+    let transcript = serde_json::to_vec(&labelled)?;
+    let meta = serde_json::to_vec_pretty(&m)?;
+    if cancelled() { return Err(anyhow!("отменено")); }
+    backup.save_speakers(&transcript, &meta)?;
+    crate::mcp::invalidate(app);
+    crate::sync::touch(app);
+    Ok(())
 }
 
 // --- импорт ----------------------------------------------------------------

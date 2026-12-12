@@ -1769,5 +1769,10 @@
   "No speech model selected": "音声認識モデルが選択されていません",
   "Select another speech model first": "先に別の音声認識モデルを選んでください",
   "Recognizes Russian and English. Dictation text appears as you speak. Meetings and audio files include timestamps for each phrase.": "ロシア語と英語に対応。音声入力中は話した内容がその場で表示されます。会議と音声ファイルの文字起こしにはフレーズごとにタイムスタンプが付きます。",
-  "Choose GigaAM v4 for Russian and English dictation, meetings, and audio files. For other languages, choose a model that supports the recording language.": "ロシア語と英語の音声入力、会議、音声ファイルには GigaAM v4 を選択してください。その他の言語には、録音の言語に対応するモデルを選んでください。"
+  "Choose GigaAM v4 for Russian and English dictation, meetings, and audio files. For other languages, choose a model that supports the recording language.": "ロシア語と英語の音声入力、会議、音声ファイルには GigaAM v4 を選択してください。その他の言語には、録音の言語に対応するモデルを選んでください。",
+  "Queued for speaker detection": "話者識別の順番待ち",
+  "Speakers identified": "話者を識別しました",
+  "Speaker detection cancelled": "話者識別をキャンセルしました",
+  "Review segments ({0})": "要確認の区間（{0}）",
+  "Could not copy the text": "テキストをコピーできませんでした"
 }

@@ -70,6 +70,29 @@ impl TranscriptDraft {
         atomic_write(&self.meeting.join("transcript.partial.json"), clean)
     }
 
+    /// Both files belong to one speaker assignment. If writing the metadata
+    /// fails, put the original transcript back without needing free disk space.
+    /// The caller holds the busy marker. Notify readers only after success.
+    pub fn save_speakers(&self, transcript: &[u8], meta: &[u8]) -> io::Result<()> {
+        let path = self.meeting.join("transcript.json");
+        let previous = self.version.join("previous/transcript.json");
+        let had_previous = previous.try_exists()?;
+        atomic_write(&path, transcript)?;
+        if let Err(error) = atomic_write(&self.meeting.join("meta.json"), meta) {
+            let restored = if had_previous {
+                fs::rename(previous, path)
+            } else {
+                // A first, interrupted transcription has only a partial file.
+                fs::remove_file(path)
+            };
+            restored.map_err(|restore| io::Error::other(format!(
+                "не удалось сохранить имена ({error}) и вернуть разметку ({restore})"
+            )))?;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Caller has checked cancellation and nonempty output. Keep both the
     /// new attempt and the old snapshot even after a successful replacement.
     pub fn commit(&self) -> io::Result<()> {

@@ -6,7 +6,7 @@
 :root {
   --canvas: #1c1d20;
   --ink: #ffffff;
-  --fog: #999d9e;
+  --fog: #b0b4b6;
   --graphite: #2a2b2e;
   --graphite-2: #36383b;
   --hairline: rgba(255, 255, 255, 0.14);
@@ -15,6 +15,11 @@
   --accent-deep: #5fa01f;
   --on-accent: #1c1d20;
   --danger: #e0685f;
+  --voice-1: #6aa9e0;
+  --voice-2: #d99a4e;
+  --voice-3: #b98ad6;
+  --voice-4: #4fbfa8;
+  --voice-5: #d97ea0;
 
   /* Кривые и длительности движения. Встроенные ease слишком вялые, эти
      взяты из практики Emil Kowalski: вход и выход — ease-out, движение
@@ -38,7 +43,7 @@
   :root:not([data-theme="dark"]) {
     --canvas: #f4f3f1;
     --ink: #16171a;
-    --fog: #6b6e70;
+    --fog: #5c6063;
     --graphite: #eceae6;
     --graphite-2: #e3e1db;
     --hairline: rgba(22, 23, 26, 0.12);
@@ -47,13 +52,18 @@
     --accent-deep: #2f5708;
     --on-accent: #16171a;
     --danger: #c2352b;
+    --voice-1: #2f6390;
+    --voice-2: #a04b2e;
+    --voice-3: #71499c;
+    --voice-4: #0c6d66;
+    --voice-5: #755a14;
   }
 }
 
 :root[data-theme="light"] {
   --canvas: #f4f3f1;
   --ink: #16171a;
-  --fog: #6b6e70;
+  --fog: #5c6063;
   --graphite: #eceae6;
   --graphite-2: #e3e1db;
   --hairline: rgba(22, 23, 26, 0.12);
@@ -62,6 +72,11 @@
   --accent-deep: #2f5708;
   --on-accent: #16171a;
   --danger: #c2352b;
+  --voice-1: #2f6390;
+  --voice-2: #a04b2e;
+  --voice-3: #71499c;
+  --voice-4: #0c6d66;
+  --voice-5: #755a14;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -552,16 +567,17 @@ body {
 /* Галочка выбора: появляется по наведению, остаётся у выбранных. */
 .meet-check {
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   border: 1px solid var(--hairline);
-  border-radius: 4px;
+  border-radius: 6px;
   background: none;
   cursor: pointer;
   opacity: 0;
   transition: opacity var(--press) var(--ease-out), background var(--press) var(--ease-out),
     border-color var(--press) var(--ease-out);
 }
+.meeting:focus-within .meet-check,
 .meeting:hover .meet-check,
 .meet-check.on,
 body.selecting .meet-check { opacity: 1; }
@@ -595,7 +611,7 @@ body.selecting .meet-check { opacity: 1; }
   opacity: 0;
   transition: opacity var(--press) var(--ease-out), color var(--press) var(--ease-out), background var(--press) var(--ease-out);
 }
-.meeting:hover .row-menu, .row-menu.open { opacity: 1; }
+.meeting:focus-within .row-menu, .meeting:hover .row-menu, .row-menu.open { opacity: 1; }
 .row-menu:hover, .row-menu.open { color: var(--ink); background: var(--graphite-2); }
 
 .bulk-bar {
@@ -639,11 +655,11 @@ body.selecting .meet-check { opacity: 1; }
   animation: slide 1.2s ease-in-out infinite alternate;
 }
 @keyframes slide {
-  from { margin-left: 0; }
-  to { margin-left: 70%; }
+  from { transform: translateX(0); }
+  to { transform: translateX(233.33%); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .model-progress.busy > div { animation: none; width: 100%; opacity: 0.5; }
+  .model-progress.busy > div { animation: none; width: 30%; opacity: 0.75; }
 }
 
 /* Меню форматов — та же панель, что у языков, но без поиска. */
@@ -723,11 +739,11 @@ body.dropping .drop-target {
 }
 .speaker:hover { text-decoration: underline; }
 .speaker-0 { color: var(--accent); }
-.speaker-1 { color: #6aa9e0; }
-.speaker-2 { color: #d99a4e; }
-.speaker-3 { color: #b98ad6; }
-.speaker-4 { color: #4fbfa8; }
-.speaker-5 { color: #d97ea0; }
+.speaker-1 { color: var(--voice-1); }
+.speaker-2 { color: var(--voice-2); }
+.speaker-3 { color: var(--voice-3); }
+.speaker-4 { color: var(--voice-4); }
+.speaker-5 { color: var(--voice-5); }
 
 .segment {
   display: flex;
@@ -821,11 +837,11 @@ body.dropping .drop-target {
 
 /* Точки палитры говорящих в панели имён. */
 .speaker-bg-0 { background: var(--accent); }
-.speaker-bg-1 { background: #6aa9e0; }
-.speaker-bg-2 { background: #d99a4e; }
-.speaker-bg-3 { background: #b98ad6; }
-.speaker-bg-4 { background: #4fbfa8; }
-.speaker-bg-5 { background: #d97ea0; }
+.speaker-bg-1 { background: var(--voice-1); }
+.speaker-bg-2 { background: var(--voice-2); }
+.speaker-bg-3 { background: var(--voice-3); }
+.speaker-bg-4 { background: var(--voice-4); }
+.speaker-bg-5 { background: var(--voice-5); }
 
 /* Первая строка панели — без разделителя: над ней уже край панели. */
 .panel .perm:first-child {
@@ -1548,7 +1564,7 @@ textarea {
 .meet-summary .qa-a p { margin-top: 4px; color: var(--fog); }
 .meet-summary .qa-a .summary-item { margin-top: 4px; }
 .meet-summary .qa-time {
-  color: var(--accent-solid);
+  color: var(--accent);
   background: none;
   border: 0;
   padding: 0 2px;
@@ -1571,7 +1587,7 @@ textarea {
   margin-top: 14px;
 }
 .meet-work .model-progress { flex: 1; margin: 0; }
-.meet-work .muted { white-space: nowrap; }
+.meet-work .muted { overflow-wrap: anywhere; }
 
 /* Отмена идущей работы: опасное действие, а не обычная кнопка. */
 .danger-pill {
@@ -1671,12 +1687,12 @@ textarea {
 /* Recording workbench: existing Sol Flow palette, compact title, readable text. */
 #meetDetail .meet-title { font-size: clamp(24px, 3vw, 34px); line-height: 1.2; overflow-wrap: anywhere; }
 #meetDetail .meet-actions { gap: 8px; margin: 16px 0; }
-.meeting-player { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-block: 1px solid var(--hairline); }
+.meeting-player { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--hairline); border-radius: 20px; }
 .meeting-player audio { width: 100%; min-width: 140px; height: 40px; }
 .meeting-player .tool-button { white-space: nowrap; }
-.workbench-tabs { display: flex; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--hairline); }
+.workbench-tabs { display: flex; gap: 18px; margin-top: 8px; border-bottom: 1px solid var(--hairline); }
 .workbench-tabs [aria-selected="true"] { color: var(--accent); }
-.meeting-workbench { padding-top: 20px; }
+.meeting-workbench { padding-top: 16px; }
 #meetAnalysis, #meetTranscript { min-width: 0; }
 .meeting-workbench[data-pane="text"] #meetAnalysis, .meeting-workbench[data-pane="analysis"] #meetTranscript { display: none; }
 .transcript-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -1693,7 +1709,8 @@ textarea {
 .segment-voice { max-width: 100%; color: var(--fog); background: var(--canvas); border: 1px solid var(--hairline); border-radius: 5px; padding: 5px 8px; margin: 0 0 8px; font: inherit; font-size: 12px; }
 #meetDetail .speaker { margin: 14px 0 0 76px; }
 #meetAnalysis .meet-summary { margin-top: 16px; padding: 16px; }
-@media (min-width: 1320px) {
+.content:has(#meetDetail:not([hidden])) { container-name: meeting; container-type: inline-size; }
+@container meeting (min-width: 1000px) {
   #pageMeetings:has(#meetDetail:not([hidden])) { max-width: 1440px; }
   .workbench-tabs { display: none; }
   .meeting-workbench { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 32px; }
@@ -1707,10 +1724,112 @@ textarea {
 [data-theme="light"] #meetAudio { color-scheme: light; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #meetAudio { color-scheme: dark; } }
 
-.meeting-player { position: sticky; top: 0; z-index: 3; background: var(--canvas); }
+.meeting-player { position: sticky; top: 8px; z-index: 3; background: var(--graphite); }
 .meet-secondary { min-width: 220px; padding: 8px; }
 .meet-secondary > button { width: 100%; justify-content: flex-start; padding: 10px; margin: 0; text-align: left; }
-.segment-voice { color: inherit; }
+/* Typed labels and times stay anchored as the recording plays. */
+#meetDetail .segment-content { min-width: 0; }
+#meetDetail .segment-voice {
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  background: transparent;
+  border-color: transparent;
+  padding: 3px 4px;
+  min-height: 28px;
+  margin: 0 0 2px -5px;
+  transition: background-color var(--tap) var(--ease-out), border-color var(--tap) var(--ease-out);
+}
+#meetDetail .segment-voice option { color: var(--ink); background: var(--canvas); }
+#meetDetail .segment-voice:is(:hover, :focus-visible):enabled {
+  background: var(--canvas); border-color: var(--hairline);
+}
+#meetDetail .segment-voice:disabled { opacity: 1; }
+#meetDetail .segment { transition: background-color var(--tap) var(--ease-out); scroll-margin-top: 80px; }
+#meetDetail .segment:is(.current, .jumped) { background: var(--graphite); box-shadow: inset 3px 0 var(--accent); }
+#meetDetail .segment.playing .segment-clock { color: var(--accent); }
+#meetDetail .segment-clock { font-variant-numeric: tabular-nums; min-height: 28px; white-space: nowrap; }
+#meetDetail .segment.needs-review { border-left: none; outline: 1px dashed var(--hairline); outline-offset: -1px; }
+#meetDetail .segment.needs-review .segment-voice { color: var(--ink); border-color: var(--hairline); }
+#meetDetail .meet-select { max-width: 100%; text-overflow: ellipsis; }
+#meetDetail .meet-actions > select { max-width: min(100%, 220px); }
+#meetDetail .transcript-tools { flex-wrap: wrap; gap: 6px 12px; }
+#meetDetail :is(.search, .meet-select, .segment-voice):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+#meetDetail .meet-title { margin: 8px 0 4px; font-weight: 500; letter-spacing: -.025em; }
+#meetDetail .muted { color: var(--fog); font-size: 13px; line-height: 1.5; }
+#meetDetail .kicker { font-size: 15px; font-weight: 500; color: var(--ink); }
+#meetDetail #meetSummaryText { margin: 10px 0; line-height: 1.6; }
+#meetDetail .meet-summary :is(.summary-item, .qa-a p) { color: var(--ink); }
+#meetDetail .meet-summary .summary-head { color: var(--accent); font-weight: 500; }
+#meetDetail .meet-summary { user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
+#meetDetail .meet-actions { gap: 4px 6px; margin: 12px 0; }
+#meetDetail .meeting-ai-tools { gap: 4px 6px; padding-top: 5px; border: 0; }
+#meetDetail :is(#meetSummary, #meetSpeakers):enabled { color: var(--ink); }
+#meetDetail .tool-button { min-height: 32px; }
+#meetDetail .tool-button:not(:disabled):hover:not(:focus-visible) { outline: none; }
+#meetDetail :is(#meetSummary, #meetSpeakers) svg { color: var(--accent); }
+#meetDetail .workbench-tabs .tool-button { padding: 10px 0; position: relative; white-space: normal; text-align: left; }
+.workbench-tabs [role="tab"]::after {
+  content: ""; height: 2px; position: absolute; inset: auto 0 -1px; background: var(--accent);
+  transform: scaleX(0); transition: transform var(--tap) var(--ease-out);
+}
+.workbench-tabs [aria-selected="true"]::after { transform: scaleX(1); }
+.workbench-tabs .has-result[aria-selected="false"]::before {
+  content: "✓"; color: var(--accent); margin-right: 5px;
+}
+#meetReviewHint {
+  display: inline-flex; align-items: center; padding: 4px 8px; margin-top: 6px;
+  cursor: pointer; border: 1px dashed var(--hairline); border-radius: 6px;
+  background: transparent; font: inherit;
+}
+#meetDetail #meetReviewHint[aria-pressed="true"] { color: var(--accent); border: 1px solid currentColor; }
+#meetDetail .find-box { margin-top: 10px; }
+#meetFind { margin: 0; background: var(--graphite); }
+#meetFind:has(~ .find-count:not([hidden])) { padding-right: 47%; }
+#meetFindCount { max-width: 35%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+#meetDetail .speakers-panel { margin: 10px 0 0; padding: 9px 12px; background: transparent; border: 1px solid var(--hairline); border-radius: 8px; }
+#meetDetail .speakers-panel[open] .kicker { margin-top: 12px; }
+#meetSegments { margin-top: 10px; }
+#meetDetail .meet-work {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 7px 10px; margin: 10px 0 14px; align-items: center;
+}
+#meetWorkLabel { grid-column: 1; grid-row: 1; }
+#meetWorkPercent { grid-column: 2; grid-row: 1; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--ink); }
+#meetWorkBar { grid-row: 2; grid-column: 1 / 3; height: 4px; }
+#meetWorkCancel { grid-column: 3; grid-row: 1 / 3; }
+#meetDetailStatus { margin-bottom: 10px; overflow-wrap: anywhere; }
+#meetDetail #speakersMenu { width: 274px; max-height: min(430px, 65vh); overflow-y: auto; }
+#meetDetail .lang-panel.menu { max-height: 65vh; overflow-y: auto; }
+#meetDetail #meetPlayer { box-shadow: 0 4px 14px rgb(0 0 0 / 8%); }
+#meetPlayer .meet-select { background: var(--canvas); }
+#meetPlayer audio { flex: 1 1 0; min-width: 0; }
+/* Glass is restricted to floating controls. Opaque defaults are intentional. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) and (prefers-contrast: no-preference) {
+    #meetDetail :is(.meeting-player, .lang-panel.menu) {
+      background: color-mix(in srgb, var(--graphite) 87%, transparent);
+      -webkit-backdrop-filter: blur(18px) saturate(135%);
+      backdrop-filter: blur(18px) saturate(135%);
+      box-shadow: inset 0 1px rgb(255 255 255 / 10%), 0 4px 16px rgb(0 0 0 / 10%);
+    }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #meetDetail .lang-panel.menu:not([hidden]), #meetWorkRow:not([hidden]) {
+    animation: meet-appear var(--tap) var(--ease-out);
+  }
+  @keyframes meet-appear { from { opacity: 0; transform: translateY(-3px); } }
+}
+.meeting .model-name { background: none; border: none; color: var(--ink); cursor: pointer; font-family: inherit; text-align: start; max-width: 100%; overflow-wrap: anywhere; }
+@media (hover: none) { .meeting :is(.meet-check, .row-menu) { opacity: 1; } }
+@media (max-width: 820px) {
+  #pageMeetings { padding: 22px 18px 48px; }
+  #meetDetail .meeting-player { gap: 4px; padding: 6px; }
+}
+
 
 .map-launch { display:flex; align-items:center; gap:12px; margin:10px 0; }
 .recording-map-result {padding:16px;border:1px solid var(--hairline);border-radius:10px;margin-bottom:16px;}

@@ -1901,6 +1901,8 @@ fn models_dir(app: AppHandle) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(all(windows, feature = "diarize"))]
+    diarize::worker::enter_if_requested();
     report::init();
 
     let builder = tauri::Builder::default();

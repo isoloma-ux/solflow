@@ -828,7 +828,13 @@
     "Выбирайте модель по языку записи. Для русского и английского подойдёт GigaAM v4.": "Choose a model for the language of your recording. GigaAM v4 supports Russian and English.",
     "Диктовка, встречи и аудиофайлы на русском и английском.": "Dictation, meetings and audio files in Russian and English.",
     "Выберите модель в разделе «Модели».": "Choose a speech model under Models.",
-    "Скачать и выбрать": "Download and select"
+    "Скачать и выбрать": "Download and select",
+    "Автоопределение": "Detect automatically",
+    "В очереди на разделение голосов": "Queued for speaker detection",
+    "Говорящие определены": "Speakers identified",
+    "Разделение голосов отменено": "Speaker detection cancelled",
+    "Проверить фрагменты ({0})": "Review segments ({0})",
+    "Не удалось скопировать текст": "Could not copy the text"
   },
   "guide": [
     {
@@ -3365,6 +3371,11 @@
     "No speech model selected",
     "Select another speech model first",
     "Recognizes Russian and English. Dictation text appears as you speak. Meetings and audio files include timestamps for each phrase.",
-    "Choose GigaAM v4 for Russian and English dictation, meetings, and audio files. For other languages, choose a model that supports the recording language."
+    "Choose GigaAM v4 for Russian and English dictation, meetings, and audio files. For other languages, choose a model that supports the recording language.",
+    "Queued for speaker detection",
+    "Speakers identified",
+    "Speaker detection cancelled",
+    "Review segments ({0})",
+    "Could not copy the text"
   ]
 }

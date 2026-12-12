@@ -8,6 +8,13 @@
 // собирает на ходу, идут через t().
 
 const EN = {
+  "Автоопределение": "Detect automatically",
+  "В очереди на разделение голосов": "Queued for speaker detection",
+  "Говорящие определены": "Speakers identified",
+  "Разделение голосов отменено": "Speaker detection cancelled",
+  "Проверить фрагменты ({0})": "Review segments ({0})",
+  "Не удалось скопировать текст": "Could not copy the text",
+
   "Выбранная GigaAM v4 теперь расшифровывает встречи и аудиофайлы на русском и английском. Для этого достаточно одной модели GigaAM v4.": "When selected, GigaAM v4 now transcribes meetings and audio files in Russian and English. Only GigaAM v4 is needed for recognition.",
   "В режиме «Авто» модель NVIDIA Nemotron 3 определяет, кто и когда говорил на встрече.": "In Auto mode, NVIDIA Nemotron 3 identifies who spoke when in a meeting.",
   "В каталоге моделей обновилась подсказка. Для потоковой диктовки на русском и английском она рекомендует GigaAM v4.": "The model catalog now recommends GigaAM v4 for streaming dictation in Russian and English.",

@@ -1769,5 +1769,10 @@
   "No speech model selected": "尚未选择语音模型",
   "Select another speech model first": "请先选择其他语音模型",
   "Recognizes Russian and English. Dictation text appears as you speak. Meetings and audio files include timestamps for each phrase.": "支持俄语和英语。听写时实时显示文字。会议和音频文件的转写会为每个短句标注时间。",
-  "Choose GigaAM v4 for Russian and English dictation, meetings, and audio files. For other languages, choose a model that supports the recording language.": "俄语和英语的听写、会议及音频文件请选择 GigaAM v4。对于其他语言，请选择支持录音语言的模型。"
+  "Choose GigaAM v4 for Russian and English dictation, meetings, and audio files. For other languages, choose a model that supports the recording language.": "俄语和英语的听写、会议及音频文件请选择 GigaAM v4。对于其他语言，请选择支持录音语言的模型。",
+  "Queued for speaker detection": "正在排队等待区分说话人",
+  "Speakers identified": "已区分说话人",
+  "Speaker detection cancelled": "已取消区分说话人",
+  "Review segments ({0})": "检查片段（{0}）",
+  "Could not copy the text": "无法复制文本"
 }

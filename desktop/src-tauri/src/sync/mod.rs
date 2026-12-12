@@ -361,6 +361,20 @@ pub fn note_deleted(app: &AppHandle, id: i64) {
     touch(app);
 }
 
+/// Called off the UI thread after marking a meeting busy. Wait out any sync
+/// whose snapshot predates that marker. Later syncs already skip this ID.
+pub(crate) fn wait_for_prior_sync(app: &AppHandle, cancelled: &dyn Fn() -> bool) -> Result<()> {
+    let runtime = app.state::<SyncRuntime>();
+    loop {
+        if cancelled() { return Err(anyhow!("отменено")); }
+        match runtime.gate.try_lock() {
+            Ok(_) => return Ok(()),
+            Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(100)),
+            Err(std::sync::TryLockError::Poisoned(_)) => return Err(anyhow!("синхронизация недоступна")),
+        }
+    }
+}
+
 /// Serialize reversible local mutations with cloud IO. Never let an old sync snapshot re-upload a deleted folder.
 pub fn local_change<T>(app: &AppHandle, action: impl FnOnce() -> Result<T>) -> Result<T> {
     let runtime = app.state::<SyncRuntime>();

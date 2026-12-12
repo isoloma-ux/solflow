@@ -833,7 +833,7 @@ el("content").addEventListener("scroll", () => {
   el("toTop").hidden = el("content").scrollTop < 400;
 });
 el("toTop").addEventListener("click", () => {
-  el("content").scrollTo({ top: 0, behavior: "smooth" });
+  el("content").scrollTo({ top: 0, behavior: "auto" });
 });
 
 // --- встречи: подписи ------------------------------------------------------
@@ -877,8 +877,8 @@ function fmtDur(seconds) {
 
 function fmtDate(at) {
   const d = new Date(at);
-  const date = d.toLocaleDateString("ru", { day: "numeric", month: "long" });
-  const time = d.toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
+  const date = d.toLocaleDateString(UI_LANG, { day: "numeric", month: "long" });
+  const time = d.toLocaleTimeString(UI_LANG, { hour: "2-digit", minute: "2-digit" });
   return `${date}, ${time}`;
 }
 
@@ -916,6 +916,7 @@ function stateLabel(m) {
   if (m.phase === "importing") return t("Импортирую");
   if (m.phase === "helper") return t("Ставлю ffmpeg{0}", pct);
   if (m.phase === "downloading") return t("Качаю модель голосов{0}", pct);
+  if (m.phase === "speaker_queue") return t("В очереди на разделение голосов");
   if (m.phase === "diarizing") return t("Разделяю говорящих{0}", pct);
   if (m.phase === "queued") return t("В очереди на расшифровку");
   if (m.phase === "llm_downloading") return t("Качаю модель саммери{0}", pct);
@@ -1469,7 +1470,7 @@ function renderMeetings() {
     row.dataset.id = String(m.id);
     // Тащить можно за всю строку — так запись кладут в проект сайдбара.
     row.onmousedown = (e) => {
-      if (e.target.closest("button")) return;
+      if (e.target.closest("button:not(.model-name)")) return;
       startMeetingDrag(e, m);
     };
 
@@ -1477,6 +1478,8 @@ function renderMeetings() {
     const check = document.createElement("button");
     check.className = "meet-check" + (selected.has(m.id) ? " on" : "");
     check.title = t("Выбрать");
+    check.setAttribute("aria-label", check.title + " · " + meetingTitle(m));
+    check.setAttribute("aria-pressed", String(selected.has(m.id)));
     check.onclick = (e) => {
       e.stopPropagation();
       toggleSelected(m.id);
@@ -1485,7 +1488,7 @@ function renderMeetings() {
 
     const text = document.createElement("div");
     text.className = "model-text";
-    const name = document.createElement("p");
+    const name = document.createElement("button");
     name.className = "model-name";
     name.textContent = meetingTitle(m);
     const meta = document.createElement("p");
@@ -1874,7 +1877,7 @@ async function refreshMeetings() {
   el("meetStatus").textContent = working.length
     ? working.some((m) => m.phase === "importing")
       ? t("Вытаскиваю звук из файла")
-      : working.some((m) => m.phase === "diarizing" || m.phase === "downloading")
+      : working.some((m) => ["speaker_queue", "diarizing", "downloading"].includes(m.phase))
         ? t("Разделяю говорящих")
         : t("Расшифровываю запись")
     : MEET_HINT;
@@ -2163,17 +2166,52 @@ function playMeetingAt(seconds) {
 }
 el("meetRewind").onclick = () => { el("meetAudio").currentTime = Math.max(0, el("meetAudio").currentTime - 10); };
 el("meetSpeed").onchange = () => { el("meetAudio").playbackRate = Number(el("meetSpeed").value); };
-el("meetAudio").addEventListener("timeupdate", () => {
+// Update only changed rows. A prefix maximum keeps overlapping voices
+// highlighted and supports seeking in either direction.
+let playbackRows = [], playingRows = new Set(), playbackOrdered = true;
+function indexPlayback(box, append = false) {
+  if (!append) { playbackRows = []; playingRows.clear(); playbackOrdered = true; }
+  let end = playbackRows.at(-1)?.maxEnd ?? 0;
+  let start = playbackRows.at(-1)?.start ?? -Infinity;
+  for (let i = playbackRows.length; i < box.children.length; i++) {
+    const row = box.children[i];
+    if (!row.classList.contains("segment")) continue;
+    const s = Number(row.dataset.s), e = Number(row.dataset.e);
+    if (!Number.isFinite(s) || !Number.isFinite(e)) continue;
+    if (s < start) playbackOrdered = false;
+    start = s;
+    end = Math.max(end, e);
+    playbackRows.push({ row, start: s, end: e, maxEnd: end });
+  }
+  if (el("meetAudio").currentTime > 0) highlightPlayback();
+}
+function highlightPlayback() {
   const time = el("meetAudio").currentTime;
-  el("meetSegments").querySelectorAll(".segment").forEach(row => {
-    row.classList.toggle("playing", time >= Number(row.dataset.s) && time < Number(row.dataset.e));
-  });
-});
+  const active = new Set();
+  let lo = 0, hi = playbackRows.length;
+  if (playbackOrdered) {
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (playbackRows[mid].start <= time) lo = mid + 1;
+      else hi = mid;
+    }
+  }
+  for (let i = hi - 1; i >= 0 && playbackRows[i].maxEnd > time; i--) {
+    const { row, start, end } = playbackRows[i];
+    if (start <= time && time < end) active.add(row);
+  }
+  for (const row of playingRows) if (!active.has(row)) row.classList.remove("playing");
+  for (const row of active) if (!playingRows.has(row)) row.classList.add("playing");
+  playingRows = active;
+}
+el("meetAudio").addEventListener("timeupdate", highlightPlayback);
 el("meetAudio").addEventListener("error", () => {
   if (el("meetAudio").getAttribute("src")) showDetailStatus(t("Не удалось открыть звук: {0}", t("Аудиофайл недоступен")));
 });
 function setWorkbenchPane(pane) {
   el("meetWorkbench").dataset.pane = pane;
+  el("meetTextTab").tabIndex = pane === "text" ? 0 : -1;
+  el("meetAnalysisTab").tabIndex = pane === "analysis" ? 0 : -1;
   el("meetTextTab").setAttribute("aria-selected", String(pane === "text"));
   el("meetAnalysisTab").setAttribute("aria-selected", String(pane === "analysis"));
 }
@@ -2206,21 +2244,36 @@ function renderSpeakerFilter(m) {
   select.hidden = !m.speakers;
   const count = detailSegments.filter(s => s.spk == null && (s.spk_review || m.speakers > 0 || s.voices?.length > 1)).length;
   el("meetReviewHint").hidden = !count;
-  el("meetReviewHint").textContent = t("Фрагментов для проверки: {0}. Нажмите время, прослушайте и уточните говорящего.", count);
+  el("meetReviewHint").textContent = t("Проверить фрагменты ({0})", count);
+  el("meetReviewHint").setAttribute("aria-pressed", String(select.value === "review"));
 }
 function drawTranscript() {
   const m = meetRows.find(r => r.id === detailId);
   if (!m) return;
   const box = el("meetSegments"); box.replaceChildren(); detailLastSpeaker = null;
   appendSegmentRows(m, box, detailSegments);
+  indexPlayback(box);
   el("meetFilteredEmpty").hidden = !detailSegments.length || !!box.querySelector(".segment");
+  el("meetReviewHint").setAttribute("aria-pressed", String(el("meetSpeakerFilter").value === "review"));
+  updateFindCount();
 }
-el("meetSpeakerFilter").onchange = () => { detailStructure = ""; renderDetail(); };
+el("meetSpeakerFilter").onchange = drawTranscript;
+el("meetReviewHint").onclick = () => {
+  const filter = el("meetSpeakerFilter");
+  filter.value = filter.value === "review" ? "" : "review";
+  drawTranscript();
+};
 
 
 function openMeeting(id) {
   closeRecordingMenu();
-  if (detailId !== id) resetMeetingAudio();
+  closeSpeakerMenu();
+  if (detailId !== id) {
+    detailSegments = [];
+    el("meetSegments").replaceChildren();
+    resetMeetingAudio();
+    el("content").scrollTop = 0;
+  }
   el("meetSpeakerFilter").value = "";
   setWorkbenchPane("text");
   detailStructure = "";
@@ -2236,6 +2289,11 @@ function openMeeting(id) {
 
 function closeMeeting() {
   closeRecordingMenu();
+  closeSpeakerMenu();
+  detailStructure = "";
+  detailRenderId++;
+  playbackRows = [];
+  playingRows.clear();
   resetMeetingAudio();
   detailId = null;
   el("meetDetail").hidden = true;
@@ -2261,6 +2319,8 @@ function renderSummary(m) {
 
   const box = el("meetSummaryBox");
   box.hidden = !m.summary;
+  el("meetAnalysisIntro").hidden = !!m.summary;
+  el("meetAnalysisTab").classList.toggle("has-result", !!m.summary);
   if (!m.summary) return;
   const target = el("meetSummaryText");
   target.textContent = "";
@@ -2285,8 +2345,7 @@ function renderSummary(m) {
 el("meetSummaryCopy").addEventListener("click", () => {
   const m = meetRows.find((r) => r.id === detailId);
   if (!m || !m.summary) return;
-  navigator.clipboard.writeText(m.summary);
-  showDetailStatus(t("Саммери скопировано"));
+  copyMeetingText(detailTranslation?.summary || m.summary, t("Саммери скопировано"));
 });
 
 /** Саммери без модели не посчитать — говорим, где её взять, вместо тихой закачки. */
@@ -2324,6 +2383,7 @@ async function renderTranslateMenu(m) {
   if (!done) return;
   if (!translateLanguages) translateLanguages = await invoke("translate_languages");
   const ready = await invoke("meeting_translations", { id: m.id });
+  if (m.id !== detailId) return;
   const items = el("translateItems");
   items.textContent = "";
   const row = (code, label, mark) => {
@@ -2506,6 +2566,7 @@ async function renderExtras(m) {
   box.textContent = "";
   if (!done) return;
   const extras = await invoke("meeting_extras", { id: m.id });
+  if (m.id !== detailId) return;
   const kind = extras.kind || "meeting";
   el("meetKindSelect").value = kind;
   if (!extras.kind && !m.phase && !kindAsked.has(m.id)) {
@@ -2598,7 +2659,7 @@ function jumpToClock(seconds) {
   if (!target) return;
   rows.forEach((r) => r.classList.remove("jumped"));
   target.classList.add("jumped");
-  target.scrollIntoView({ block: "center", behavior: "smooth" });
+  target.scrollIntoView({ block: "center", behavior: "auto" });
   setTimeout(() => target.classList.remove("jumped"), 2500);
 }
 
@@ -2636,6 +2697,7 @@ async function renderQa(m) {
   el("meetAskSend").disabled = busy;
 
   const items = await invoke("meeting_qa", { id: m.id });
+  if (m.id !== detailId) return;
   el("meetQaClear").hidden = !items.length;
   const list = el("meetQaList");
   list.textContent = "";
@@ -2758,6 +2820,7 @@ listen("solflow-summary-error", (e) => {
   el("meetDetailStatus").hidden = false;
 });
 
+let detailRenderId = 0;
 let detailStructure = "";
 let detailLastSpeaker = null;
 
@@ -2765,8 +2828,10 @@ let detailLastSpeaker = null;
 function detailInfo(m) {
   const parts = [fmtDate(m.at)];
   if (m.seconds > 0) parts.push(fmtDur(m.seconds));
-  const state = stateLabel(m);
-  if (state) parts.push(state);
+  if (!m.phase) {
+    const state = stateLabel(m);
+    if (state) parts.push(state);
+  }
   return parts.join(" · ");
 }
 
@@ -2774,12 +2839,17 @@ function detailInfo(m) {
 function renderDetailWork(m) {
   const working = !!m.phase;
   el("meetWorkRow").hidden = !working;
-  if (working) {
-    el("meetWorkBar").className =
-      "model-progress" + (m.progress == null ? " busy" : "");
-    el("meetWorkFill").style.width = `${m.progress ?? 100}%`;
-    el("meetWorkLabel").textContent = stateLabel(m);
-  }
+  if (!working) return;
+  const bar = el("meetWorkBar");
+  const determinate = Number.isFinite(m.progress);
+  bar.classList.toggle("busy", !determinate);
+  el("meetWorkFill").style.width = determinate ? m.progress + "%" : "";
+  if (determinate) bar.setAttribute("aria-valuenow", String(m.progress));
+  else bar.removeAttribute("aria-valuenow");
+  // A screen reader announces phase changes once, not every tick.
+  const label = stateLabel({ ...m, progress: null });
+  if (el("meetWorkLabel").textContent !== label) el("meetWorkLabel").textContent = label;
+  el("meetWorkPercent").textContent = determinate ? m.progress + "%" : "";
 }
 
 /** Реплики в таймлайн — при полной отрисовке и по мере расшифровки.
@@ -2868,22 +2938,26 @@ async function renderDetail() {
     m.id, m.title, m.project, m.state, m.error, m.phase, m.summary, m.names,
     m.speakers, m.audio, m.seconds, m.imported, m.updated,
     meetProjects.map((p) => [p.id, p.name]),
-    el("meetFind").value,
     detailLang,
   ]);
   if (structure === detailStructure) {
     renderDetailWork(m);
     if (m.phase === "transcribing") {
-      const segs = await invoke("meeting_segments", { id: detailId });
+      const request = detailRenderId;
+      const segs = await invoke("meeting_segments", { id: m.id });
+      if (request !== detailRenderId || m.id !== detailId) return;
       if (segs.length > detailSegments.length) {
         const box = el("meetSegments");
         el("segHint")?.remove();
         appendSegmentRows(m, box, segs.slice(detailSegments.length), detailSegments.length);
         detailSegments = segs;
+        indexPlayback(box, true);
+        updateFindCount();
       }
     }
     return;
   }
+  const request = ++detailRenderId;
   detailStructure = structure;
 
   const select = el("meetProjectSelect");
@@ -2905,15 +2979,18 @@ async function renderDetail() {
   el("meetAgain").hidden = !m.audio;
   el("meetSpeakers").hidden = !m.audio;
   el("meetSpeakers").disabled = !!m.phase;
+  if (el("meetSpeakers").disabled) closeSpeakerMenu();
   el("exportMenu").querySelector('[data-format="wav"]').hidden = !m.audio;
 
   // Идущая работа: полоса с процентами и отменой, не только текст в шапке.
   renderDetailWork(m);
 
   // Перевод нужен до саммери и реплик: обе карточки берут из него текст.
-  detailTranslation = detailLang
-    ? await invoke("meeting_translation", { id: detailId, lang: detailLang })
+  const translation = detailLang
+    ? await invoke("meeting_translation", { id: m.id, lang: detailLang })
     : null;
+  if (request !== detailRenderId || m.id !== detailId) return;
+  detailTranslation = translation;
   // Перевода ещё нет и он не считается — язык сбрасываем; пока идёт
   // перевод, выбранный язык ждёт результата.
   if (detailLang && !detailTranslation && m.phase !== "translating") detailLang = null;
@@ -2922,26 +2999,15 @@ async function renderDetail() {
   renderExtras(m);
   renderQa(m);
 
-  detailSegments = await invoke("meeting_segments", { id: detailId });
+  const segments = await invoke("meeting_segments", { id: m.id });
+  if (request !== detailRenderId || m.id !== detailId) return;
+  detailSegments = segments;
   renderTranslateMenu(m);
   renderSpeakersPanel(m, detailSegments);
   renderSpeakerFilter(m);
 
+  drawTranscript();
   const box = el("meetSegments");
-  box.textContent = "";
-  detailLastSpeaker = null;
-  appendSegmentRows(m, box, detailSegments);
-  el("meetFilteredEmpty").hidden = !detailSegments.length || !!box.querySelector(".segment");
-  const needle = el("meetFind").value.trim();
-  const found = box.querySelectorAll(".segment.found").length;
-  el("meetFindCount").hidden = !needle;
-  el("meetFindCount").textContent = needle
-    ? found
-      ? plural(found, t("совпадение"), t("совпадения"), t("совпадений"))
-      : t("ничего")
-    : "";
-  findIndex = -1;
-
   if (!detailSegments.length && m.phase) {
     const hint = document.createElement("p");
     hint.className = "muted small";
@@ -3020,15 +3086,25 @@ function focusSpeakerField(index) {
   el("speakersPanel").open = true;
   input.focus();
   input.select();
-  input.scrollIntoView({ block: "center", behavior: "smooth" });
+  input.scrollIntoView({ block: "center", behavior: "auto" });
 }
 
+let speakerMenuRequest = 0;
 el("meetSpeakers").addEventListener("click", async (e) => {
   e.stopPropagation();
   const menu = el("speakersMenu");
-  menu.hidden = !menu.hidden;
-  if (menu.hidden) return;
-  const [manualReady, mb, nemotron] = await invoke("diarize_status");
+  if (!menu.hidden) return closeSpeakerMenu();
+  const id = detailId, request = ++speakerMenuRequest;
+  let info;
+  try { info = await invoke("diarize_status"); }
+  catch (error) {
+    if (request === speakerMenuRequest && id === detailId) showDetailStatus(t("Не удалось разделить говорящих: {0}", error));
+    return;
+  }
+  const [manualReady, mb, nemotron] = info;
+  if (request !== speakerMenuRequest || id !== detailId || el("meetSpeakers").disabled) return;
+  menu.hidden = false;
+  el("meetSpeakers").setAttribute("aria-expanded", "true");
   el("speakersAutoModel").hidden = !nemotron;
   el("speakersAutoRange").hidden = !nemotron;
   const manualHint = el("speakersManualHint");
@@ -3043,29 +3119,95 @@ el("speakersMenu").addEventListener("click", (e) => {
   e.stopPropagation();
   const value = e.target.closest("[data-speakers]")?.dataset.speakers;
   if (value === undefined) return;
-  el("speakersMenu").hidden = true;
-  invoke("meeting_diarize", { id: detailId, speakers: Number(value) });
-  showDetailStatus(t("Разделяю говорящих"));
+  closeSpeakerMenu();
+  const id = detailId;
+  if (id === null || el("meetSpeakers").disabled) return;
+  el("meetDetailStatus").hidden = true;
+  invoke("meeting_diarize", { id, speakers: Number(value) }).catch(error => {
+    if (detailId === id) showDetailStatus(t("Не удалось разделить говорящих: {0}", error));
+  });
 });
 
-document.addEventListener("click", () => {
+// Position against the available content column, including resized sidebars.
+function fitMeetingMenu(menu) {
+  if (menu.hidden) return;
+  const bounds = el("content").getBoundingClientRect();
+  const anchor = menu.parentElement.getBoundingClientRect();
+  const width = menu.offsetWidth;
+  menu.style.left = Math.round(Math.max(bounds.left + 10 - anchor.left,
+    Math.min(0, bounds.right - 18 - anchor.left - width))) + "px";
+  const below = innerHeight - anchor.bottom - 20;
+  const above = anchor.top - 20;
+  const up = below < Math.min(340, menu.scrollHeight) && above > below;
+  menu.style.top = up ? "auto" : "calc(100% + 6px)";
+  menu.style.bottom = up ? "calc(100% + 6px)" : "auto";
+  menu.style.maxHeight = Math.max(100, up ? above : below) + "px";
+}
+const meetingMenus = [...document.querySelectorAll("#meetDetail .lang-panel.menu")];
+const fitMenu = new MutationObserver(changes => {
+  for (const { target } of changes) fitMeetingMenu(target);
+});
+for (const menu of meetingMenus) fitMenu.observe(menu, { attributes: true, attributeFilter: ["hidden"] });
+new ResizeObserver(() => meetingMenus.forEach(fitMeetingMenu)).observe(el("content"));
+
+function closeSpeakerMenu() {
+  speakerMenuRequest++;
   el("speakersMenu").hidden = true;
+  el("meetSpeakers").setAttribute("aria-expanded", "false");
+}
+document.addEventListener("click", closeSpeakerMenu);
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && el("speakersMenu").hidden) speakerMenuRequest++;
+  else if (event.key === "Escape") {
+    closeSpeakerMenu();
+    el("meetSpeakers").focus();
+  }
+});
+listen("solflow-diarize-result", ({ payload }) => {
+  if (payload.id !== detailId) return;
+  if (payload.status === "failed") showDetailStatus(t("Не удалось разделить говорящих: {0}", payload.error));
+  else showDetailStatus(t(payload.status === "done" ? "Говорящие определены" : "Разделение голосов отменено"));
 });
 
-listen("solflow-diarize-failed", (e) =>
-  showDetailStatus(t("Не удалось разделить говорящих: {0}", e.payload))
-);
-
-// Поиск по открытой расшифровке: подсвечивает слова и ведёт по ним.
-clearableSearch("meetFind", "meetFindClear", () => renderDetail());
+// Keep speaker controls, focus and scroll intact while typing. The transcript
+// is already loaded. Only update text nodes that gained or lost a match.
+function updateFindCount() {
+  const box = el("meetSegments");
+  const needle = el("meetFind").value.trim();
+  const found = box.querySelectorAll(".segment.found").length;
+  el("meetFindCount").hidden = !needle;
+  el("meetFindCount").textContent = needle
+    ? found
+      ? plural(found, t("совпадение"), t("совпадения"), t("совпадений"))
+      : t("ничего")
+    : "";
+  findIndex = -1;
+}
+function highlightTranscript() {
+  const needle = el("meetFind").value.trim();
+  const lower = needle.toLowerCase();
+  for (const row of el("meetSegments").querySelectorAll(".segment")) {
+    const i = Number(row.dataset.index);
+    const text = detailTranslation?.segments?.[i] ?? detailSegments[i]?.text;
+    if (text == null) continue;
+    const matches = !!lower && text.toLowerCase().includes(lower);
+    if (!matches && !row.classList.contains("found")) continue;
+    row.classList.remove("current");
+    row.classList.toggle("found", matches);
+    row.querySelector(".segment-text").replaceChildren(matches ? highlighted(text, needle) : text);
+  }
+  updateFindCount();
+}
+clearableSearch("meetFind", "meetFindClear", highlightTranscript);
 
 el("meetFind").addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
   const found = [...document.querySelectorAll("#meetSegments .segment.found")];
   if (!found.length) return;
-  findIndex = (findIndex + 1) % found.length;
+  if (e.shiftKey && findIndex < 0) findIndex = 0;
+  findIndex = (findIndex + (e.shiftKey ? -1 : 1) + found.length) % found.length;
   found.forEach((row, i) => row.classList.toggle("current", i === findIndex));
-  found[findIndex].scrollIntoView({ block: "center", behavior: "smooth" });
+  found[findIndex].scrollIntoView({ block: "center", behavior: "auto" });
   el("meetFindCount").textContent = t("{0} из {1}", findIndex + 1, found.length);
 });
 
@@ -3091,9 +3233,18 @@ el("meetCopy").addEventListener("click", () => {
       return `${fmtClock(s.s)}  ${label}: ${text}`;
     })
     .join("\n");
-  navigator.clipboard.writeText(text);
-  showDetailStatus(t("Скопировано"));
+  copyMeetingText(text, t("Скопировано"));
 });
+
+async function copyMeetingText(text, success) {
+  const id = detailId;
+  try {
+    await navigator.clipboard.writeText(text);
+    if (detailId === id) showDetailStatus(success);
+  } catch {
+    if (detailId === id) showDetailStatus(t("Не удалось скопировать текст"));
+  }
+}
 
 function showDetailStatus(text) {
   el("meetDetailStatus").textContent = text;
@@ -3194,9 +3345,9 @@ function fmtWhen(at) {
   const d = new Date(at);
   const today = new Date();
   const sameDay = d.toDateString() === today.toDateString();
-  const time = d.toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
+  const time = d.toLocaleTimeString(UI_LANG, { hour: "2-digit", minute: "2-digit" });
   if (sameDay) return time;
-  return `${d.toLocaleDateString("ru", { day: "numeric", month: "short" })}, ${time}`;
+  return `${d.toLocaleDateString(UI_LANG, { day: "numeric", month: "short" })}, ${time}`;
 }
 
 async function refreshHistory() {
@@ -3569,7 +3720,7 @@ let syncVerificationUrl = "https://oauth.yandex.ru/device";
 /** «сегодня в 14:30», «вчера в 09:12» или дата — для последней синхронизации. */
 function fmtSyncTime(ms) {
   const d = new Date(ms);
-  const time = d.toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
+  const time = d.toLocaleTimeString(UI_LANG, { hour: "2-digit", minute: "2-digit" });
   const today = new Date();
   const sameDay = (a, b) =>
     a.getFullYear() === b.getFullYear() &&
@@ -3579,7 +3730,7 @@ function fmtSyncTime(ms) {
   yesterday.setDate(today.getDate() - 1);
   if (sameDay(d, today)) return t("сегодня в {0}", time);
   if (sameDay(d, yesterday)) return t("вчера в {0}", time);
-  return `${d.toLocaleDateString("ru", { day: "numeric", month: "long" })}, ${time}`;
+  return `${d.toLocaleDateString(UI_LANG, { day: "numeric", month: "long" })}, ${time}`;
 }
 
 /** Нажали «Синхронизировать» руками — по окончании кнопка ответит цветом. */

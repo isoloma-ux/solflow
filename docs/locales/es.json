@@ -1769,5 +1769,10 @@
   "No speech model selected": "No se ha seleccionado ningún modelo de reconocimiento de voz",
   "Select another speech model first": "Selecciona primero otro modelo de reconocimiento de voz",
   "Recognizes Russian and English. Dictation text appears as you speak. Meetings and audio files include timestamps for each phrase.": "Reconoce ruso e inglés. El texto del dictado aparece mientras hablas. Las reuniones y los archivos de audio incluyen marcas de tiempo por frase.",
-  "Choose GigaAM v4 for Russian and English dictation, meetings, and audio files. For other languages, choose a model that supports the recording language.": "Elige GigaAM v4 para dictados, reuniones y archivos de audio en ruso e inglés. Para otros idiomas, elige un modelo que admita el idioma de la grabación."
+  "Choose GigaAM v4 for Russian and English dictation, meetings, and audio files. For other languages, choose a model that supports the recording language.": "Elige GigaAM v4 para dictados, reuniones y archivos de audio en ruso e inglés. Para otros idiomas, elige un modelo que admita el idioma de la grabación.",
+  "Queued for speaker detection": "En cola para identificar a los hablantes",
+  "Speakers identified": "Hablantes identificados",
+  "Speaker detection cancelled": "Identificación de hablantes cancelada",
+  "Review segments ({0})": "Revisar fragmentos ({0})",
+  "Could not copy the text": "No se pudo copiar el texto"
 }

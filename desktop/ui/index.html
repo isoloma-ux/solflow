@@ -356,7 +356,7 @@
           <p class="muted small" id="meetInfo"></p>
 
           <div class="meet-actions">
-            <select id="meetProjectSelect" class="meet-select"></select>
+            <select id="meetProjectSelect" aria-label="Проект" class="meet-select"></select>
             <select id="meetKindSelect" class="meet-select" title="Тип записи: от него зависят саммери и разборы" hidden>
               <option value="meeting">Встреча</option>
               <option value="talk">Вебинар или лекция</option>
@@ -391,10 +391,10 @@
               </div>
             </div>
             <div class="filter-anchor">
-              <button class="tool-button icon-button" id="meetSpeakers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.5a3 3 0 0 1 0 5.6M20.5 19a5 5 0 0 0-3.5-4.8"/></svg><span id="meetSpeakersLabel">Говорящие ▾</span></button>
+              <button class="tool-button icon-button" id="meetSpeakers" aria-controls="speakersMenu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.5a3 3 0 0 1 0 5.6M20.5 19a5 5 0 0 0-3.5-4.8"/></svg><span id="meetSpeakersLabel">Говорящие ▾</span></button>
               <div id="speakersMenu" class="lang-panel menu" hidden>
                 <button class="lang-row" data-speakers="0">
-                  <span class="lang-name"><strong id="speakersAutoModel" hidden>NVIDIA Nemotron 3</strong><span>Определить самой</span><span id="speakersAutoRange" hidden> (1–8)</span></span>
+                  <span class="lang-name"><strong id="speakersAutoModel" hidden>NVIDIA Nemotron 3</strong><span>Автоопределение</span><span id="speakersAutoRange" hidden> (1–8)</span></span>
                 </button>
                 <p class="lang-empty" id="speakersManualHint" hidden></p>
                 <button class="lang-row" data-speakers="1"><span class="lang-name">Один</span></button>
@@ -448,12 +448,13 @@
             </div>
           </div>
           </div>
-          <p class="muted small" id="meetDetailStatus" hidden></p>
+          <p class="muted small" id="meetDetailStatus" role="status" hidden></p>
 
           <!-- Идущая работа: полоса, проценты и отмена — как в списке. -->
           <div class="meet-work" id="meetWorkRow" hidden>
-            <div class="model-progress" id="meetWorkBar"><div id="meetWorkFill"></div></div>
-            <span class="muted small" id="meetWorkLabel"></span>
+            <div class="model-progress" id="meetWorkBar" role="progressbar" aria-labelledby="meetWorkLabel"><div id="meetWorkFill"></div></div>
+            <span class="muted small" id="meetWorkLabel" role="status"></span>
+            <span id="meetWorkPercent" aria-hidden="true"></span>
             <button class="danger-pill" id="meetWorkCancel">Отмена</button>
           </div>
 
@@ -467,19 +468,13 @@
           </div>
           <div class="workbench-tabs" role="tablist" aria-label="Содержимое записи">
             <button id="meetTextTab" role="tab" aria-selected="true" aria-controls="meetTranscript" class="tool-button">Текст и говорящие</button>
-            <button id="meetAnalysisTab" role="tab" aria-selected="false" aria-controls="meetAnalysis" class="tool-button">Саммери и разборы</button>
+            <button id="meetAnalysisTab" role="tab" tabindex="-1" aria-selected="false" aria-controls="meetAnalysis" class="tool-button">Саммери и разборы</button>
           </div>
           <div class="meeting-workbench" id="meetWorkbench" data-pane="text">
           <aside id="meetAnalysis" aria-label="Саммери и разборы">
           <p class="kicker">Саммери и разборы</p>
-          <p class="muted small">Создайте саммери или выберите разбор в меню записи. Ответы можно сверить с текстом рядом.</p>
+          <p id="meetAnalysisIntro" class="muted small">Создайте саммери или выберите разбор в меню записи. Ответы можно сверить с текстом рядом.</p>
           <!-- Саммери от локальной модели: черновик, а не истина. -->
-          <section class="meet-summary recording-map-result" id="meetMapCard" hidden>
-            <div class="map-result-heading"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="9" width="6" height="6" rx="1.5"/><rect x="16" y="3" width="6" height="5" rx="1.5"/><rect x="16" y="16" width="6" height="5" rx="1.5"/><path d="M8 12h4M12 5.5v13M12 5.5h4M12 18.5h4"/></svg><h3>Карта записи</h3><span id="meetMapBadge"></span></div>
-            <p class="muted small" id="meetMapHint" role="status"></p>
-            <button class="map-result-preview" id="meetMapPreview" aria-label="Открыть карту" hidden></button>
-            <button class="tool-button icon-button" id="meetMapCardAction"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="9" width="6" height="6" rx="1.5"/><rect x="16" y="3" width="6" height="5" rx="1.5"/><rect x="16" y="16" width="6" height="5" rx="1.5"/><path d="M8 12h4M12 5.5v13M12 5.5h4M12 18.5h4"/></svg><span id="meetMapCardLabel">Создать карту</span></button>
-          </section>
           <section class="meet-summary" id="meetSummaryBox" hidden>
             <div class="summary-head-row">
               <p class="kicker">Саммери</p>
@@ -491,6 +486,12 @@
             <p class="muted small">Сделано локальной моделью — проверяйте факты по расшифровке</p>
           </section>
 
+          <section class="meet-summary recording-map-result" id="meetMapCard" hidden>
+            <div class="map-result-heading"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="9" width="6" height="6" rx="1.5"/><rect x="16" y="3" width="6" height="5" rx="1.5"/><rect x="16" y="16" width="6" height="5" rx="1.5"/><path d="M8 12h4M12 5.5v13M12 5.5h4M12 18.5h4"/></svg><h3>Карта записи</h3><span id="meetMapBadge"></span></div>
+            <p class="muted small" id="meetMapHint" role="status"></p>
+            <button class="map-result-preview" id="meetMapPreview" aria-label="Открыть карту" hidden></button>
+            <button class="tool-button icon-button" id="meetMapCardAction"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="9" width="6" height="6" rx="1.5"/><rect x="16" y="3" width="6" height="5" rx="1.5"/><rect x="16" y="16" width="6" height="5" rx="1.5"/><path d="M8 12h4M12 5.5v13M12 5.5h4M12 18.5h4"/></svg><span id="meetMapCardLabel">Создать карту</span></button>
+          </section>
           <!-- Разборы той же моделью: решения и задачи, письмо, оглавление.
                Карточки строит окно по данным extras.json. -->
           <div id="meetExtras"></div>
@@ -519,9 +520,9 @@
             <p class="kicker">Текст и говорящие</p>
             <select id="meetSpeakerFilter" class="meet-select" aria-label="Фильтр говорящих"></select>
           </div>
-          <p id="meetReviewHint" class="muted small" hidden></p>
+          <button id="meetReviewHint" class="muted small" aria-controls="meetSegments" aria-pressed="false" hidden></button>
           <div class="search-box find-box">
-            <input id="meetFind" class="search" type="text"
+            <input id="meetFind" aria-label="Найти в этой расшифровке" class="search" type="text"
                    placeholder="Найти в этой расшифровке" />
             <button id="meetFindClear" class="search-clear"
                     aria-label="Очистить" hidden>
@@ -530,7 +531,7 @@
                 <path d="M6 6l12 12M18 6L6 18"/>
               </svg>
             </button>
-            <span class="find-count" id="meetFindCount" hidden></span>
+            <span class="find-count" id="meetFindCount" role="status" hidden></span>
           </div>
 
           <!-- Имена говорящих: правятся все разом, подставляются в текст -->
