@@ -255,6 +255,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showWhatsNew(lastSeenCode: Int) {
         val history = listOf(
+            Triple(53, "1.3.1", R.string.whatsnew_body_131),
             Triple(52, "1.3.0", R.string.whatsnew_body_130),
             Triple(51, "1.2.1", R.string.whatsnew_body_121),
             Triple(50, "1.2.0", R.string.whatsnew_body_120),
@@ -1979,6 +1980,7 @@ class MainActivity : AppCompatActivity() {
         // Встреча могла приехать по синхронизации без звука: расшифровать её
         // здесь нечем, и кнопку заменяет объяснение.
         val hasAudio = MeetingStore.audioFile(this, open.id).exists()
+        segments.setAudioAvailable(hasAudio)
         if (meetingPlayingId != null && meetingPlayingId != open.id) stopPlayback()
         m.meetingPlayerBox.visibility = visibility(hasAudio)
         m.meetingListen.visibility = visibility(hasAudio)

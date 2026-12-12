@@ -37,7 +37,13 @@ if ($ExpectedSha256 -and $candidateSetupHash -ne $ExpectedSha256) { throw 'Unexp
 $version = (Get-Content -LiteralPath (Join-Path $desktop 'tauri.conf.json') -Raw | ConvertFrom-Json).version
 if ([version]$version -le [version]'1.1.1') { throw 'The upgrade candidate must be newer than 1.1.1.' }
 # Test against the latest published Windows installer older than the candidate.
-$baseline = if ([version]$version -gt [version]'1.2.1') {
+$baseline = if ([version]$version -gt [version]'1.3.0') {
+    @{
+        version = '1.3.0'
+        setup = 'a6185f9ac61a9892f808e39c5547f879bcf126741b56047b19d8772000d5650c'
+        exe = 'be62a75e9c0254129a95d4800f5dd10d5f00ce37df8db1f1685b107f42713466'
+    }
+} elseif ([version]$version -gt [version]'1.2.1') {
     @{
         version = '1.2.1'
         setup = '66e96cd8f23e9834e396dbe80d7f3b45aca3f2de080a0e306c476a7e0fef9ca8'

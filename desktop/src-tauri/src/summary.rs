@@ -23,14 +23,13 @@ pub const MODEL_MB: u64 = 2440;
 /// температура низкая, штраф повторов обязателен. Для коротких записей —
 /// сжатое саммери; длинные идут кусками через [PART_PROMPT] и [MERGE_PROMPT].
 const SYSTEM_PROMPT: &str = "Ты помощник, который делает саммери рабочих встреч и интервью. \
-Тебе дают автоматическую расшифровку — в ней бывают ошибки распознавания и нет знаков \
-различия говорящих.\n\nСоставь саммери на русском строго в таком виде:\n\n## О чем говорили\n\
+Тебе дают автоматическую расшифровку — в ней бывают ошибки распознавания. Метки в квадратных скобках показывают время реплики.\n\nСоставь саммери на русском строго в таком виде:\n\n## О чем говорили\n\
 - от четырех до восьми пунктов, пропорционально длине и насыщенности разговора; каждый пункт — \
 конкретная мысль или вывод, с именами и цифрами, если они прозвучали\n\n## Решения\n- что \
 решили; если явных решений не было, напиши: «Явных решений не зафиксировано»\n\n## Задачи\n\
 - кто что делает дальше, если это прозвучало; если нет — «Задачи не проговаривались»\n\n\
 Правила: пиши только то, что есть в расшифровке; не выдумывай имена, цифры и факты; не \
-цитируй длинные куски; после раздела «Задачи» ничего не добавляй.";
+цитируй длинные куски; после раздела «Задачи» ничего не добавляй. Задача — конкретная будущая работа, которую человек явно взял на себя. Не превращай в задачи вопросы, идеи, просьбы без согласия, условные планы и уже сделанное. Учитывай отмены и передачу работы. Сохраняй точное время обещания в квадратных скобках в конце каждого пункта задач. /no_think";
 
 /// Те же саммери для вебинара, интервью, подкаста: разделов «Решения» и
 /// «Задачи» там не бывает, вместо них — главные мысли и что взять на
@@ -43,7 +42,7 @@ const SYSTEM_PROMPT_TALK: &str = "Ты помощник, который дела
 они прозвучали\n\n## Главное\n- три-пять самых важных мыслей записи\n\n## На заметку\n- \
 советы, цифры, примеры и цитаты, которые стоит запомнить; если таких нет, напиши: «Ничего \
 отдельного»\n\nПравила: пиши только то, что есть в расшифровке; не выдумывай имена, цифры и \
-факты; не цитируй длинные куски; после раздела «На заметку» ничего не добавляй.";
+факты; не цитируй длинные куски; после раздела «На заметку» ничего не добавляй. /no_think";
 
 const MERGE_PROMPT_TALK: &str = "Ниже — ключевые пункты последовательных частей одной \
 длинной записи (вебинар, лекция, интервью или подкаст). Собери из них подробный конспект на \
@@ -52,7 +51,7 @@ const MERGE_PROMPT_TALK: &str = "Ниже — ключевые пункты по
 подзаголовок «### …» и от двух до пяти пунктов под ним; сохрани конкретику (имена, цифры, \
 примеры) и не выбрасывай темы\n\n## На заметку\n- советы, цифры, примеры и цитаты, которые \
 стоит запомнить; если их нет — «Ничего отдельного»\n\nЭто подробный конспект, а не краткая \
-аннотация: не сжимай всё до трёх пунктов. Ничего не выдумывай и не добавляй от себя.";
+аннотация: не сжимай всё до трёх пунктов. Ничего не выдумывай и не добавляй от себя. /no_think";
 
 /// Кусок длинной записи: не сжимать, а выписать конкретику — из этих
 /// пунктов потом собирается общий конспект.
@@ -61,7 +60,7 @@ const PART_PROMPT: &str = "Тебе дают фрагмент автоматич
 фрагмента: от шести до десяти, каждый — конкретная мысль, факт, договорённость или вывод, с \
 именами и цифрами, если они прозвучали. Если во фрагменте были решения или поставленные \
 задачи — добавь их отдельными строками «Решение: …» и «Задача: …». Пиши только по содержанию \
-фрагмента, ничего не выдумывай и не добавляй выводов от себя.";
+фрагмента. Сохрани отмены ранее принятых задач. Для встреч с метками времени действуют правила. Задача — конкретная будущая работа, которую человек явно взял на себя. Не превращай в задачи вопросы, идеи, просьбы без согласия, условные планы и уже сделанное. Учитывай отмены и передачу работы. Сохраняй точное время обещания в квадратных скобках в конце каждого пункта задач. /no_think";
 
 /// Свод кусков: подробный конспект по темам, а не аннотация в три строки.
 const MERGE_PROMPT: &str = "Ниже — ключевые пункты последовательных частей одного длинного \
@@ -71,7 +70,7 @@ const MERGE_PROMPT: &str = "Ниже — ключевые пункты посл�
 ним; сохрани конкретику (имена, цифры, договорённости) и не выбрасывай темы\n\n## Решения\n\
 - все решения из частей; если их нет — «Явных решений не зафиксировано»\n\n## Задачи\n- все \
 задачи из частей; если их нет — «Задачи не проговаривались»\n\nЭто подробный конспект, а не \
-краткая аннотация: не сжимай всё до трёх пунктов. Ничего не выдумывай и не добавляй от себя.";
+краткая аннотация: не сжимай всё до трёх пунктов. Ничего не выдумывай и не добавляй от себя. Задача — конкретная будущая работа, которую человек явно взял на себя. Не превращай в задачи вопросы, идеи, просьбы без согласия, условные планы и уже сделанное. Учитывай отмены и передачу работы. Сохраняй точное время обещания в квадратных скобках в конце каждого пункта задач. /no_think";
 
 /// Вопрос к записи: ответ с опорой на время реплик. Размышления выключены —
 /// на процессоре они растягивали бы ответ на минуты, а вопрос — про то,
@@ -110,16 +109,8 @@ const ASK_TOKENS: c_int = 700;
 /// собирает код. Маленькая модель копирует любой пример или шаблон из
 /// промпта буквально — вплоть до выдуманной «Марины к пятнице», — поэтому
 /// в промпте нет ни примеров, ни шаблонов, только слова-метки строк.
-const TASKS_PART_PROMPT: &str = "Ниже — автоматическая расшифровка разговора или её \
-фрагмент; в тексте бывают ошибки распознавания, каждая строка начинается с времени в \
-квадратных скобках. Выпиши из текста принятые решения, поставленные задачи и открытые \
-вопросы (что обсуждали, но не решили). Каждая находка — отдельная строка. Строка о решении \
-начинается со слова «Решение:», о задаче — со слова «Задача:», о вопросе — со слова \
-«Вопрос:». В задаче сначала назови, кто её взял, если это прозвучало, потом суть, потом \
-срок, если он был. Каждую строку заканчивай временем в квадратных скобках — временем той \
-строки текста, откуда взята находка. Не больше десяти строк, своими словами по тексту, \
-ничего не выдумывай — ни имён, ни сроков, ни цифр. Если ничего такого в тексте нет, ответь \
-одним словом: нет. /no_think";
+const TASKS_PART_PROMPT: &str = "Тебе дают расшифровку. Каждая строка начинается с времени в квадратных скобках. Выпиши только принятые решения, задачи и оставшиеся открытыми вопросы. Одна строка на находку, начни её с «Решение:», «Задача:» или «Вопрос:». В конце каждой строки скопируй точную метку времени из источника.
+Задача — конкретная будущая работа, которую исполнитель прямо обещал или согласился выполнить. Укажи суть, исполнителя и срок, только если они известны. Для задачи укажи время обещания или согласия исполнителя. Просьба, вопрос, идея, отказ, условный план и уже выполненная работа задачами не являются. Проверь конец разговора: пропусти отменённое и замени прежнее поручение последним принятым. Не назначай отвечать на открытый вопрос. До десяти строк. При отсутствии находок напиши только НЕТ. Без вступления и пояснений. /no_think";
 
 const LETTER_PROMPT: &str = "Тебе дают автоматическую расшифровку рабочей встречи; в тексте \
 бывают ошибки распознавания. Напиши участникам письмо по итогам встречи на русском, деловым \
@@ -198,6 +189,24 @@ extern "C" {
     ) -> c_int;
 }
 
+#[derive(Debug)]
+struct GenerationLimit;
+impl std::fmt::Display for GenerationLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Модель не завершила ответ. Попробуйте ещё раз.")
+    }
+}
+impl std::error::Error for GenerationLimit {}
+
+#[derive(Debug)]
+struct ContextLimit;
+impl std::fmt::Display for ContextLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Расшифровка не поместилась в контекст модели.")
+    }
+}
+impl std::error::Error for ContextLimit {}
+
 struct GenState {
     out: Mutex<Vec<u8>>,
     /// Сырой прогресс шима: 0–100 — чтение текста, 100+N — токены ответа.
@@ -236,9 +245,23 @@ pub fn model_ready(app: &AppHandle) -> bool {
     model_path(app).exists()
 }
 
+// Only the packaged Windows x64 GGML CPU backend targets /arch:AVX2.
+// Even a device query initializes it. Do not enter the DLL on older CPUs.
+fn cpu_supported() -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        std::is_x86_feature_detected!("avx2")
+            && std::is_x86_feature_detected!("fma")
+            && std::is_x86_feature_detected!("f16c")
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    { true }
+}
+
 /// Какие вычислители видит llama — «NVIDIA ... (Vulkan), CPU». Пустая
 /// строка, если библиотека не смогла ответить.
 pub fn devices() -> String {
+    if !cpu_supported() { return String::new(); }
     let mut buf = vec![0u8; 512];
     let n = unsafe { sf_llm_devices(buf.as_mut_ptr() as *mut c_char, buf.len() as c_int) };
     if n <= 0 {
@@ -292,7 +315,8 @@ fn generate(
     progress: impl Fn(u8) + Send + Sync + 'static,
     cancelled: Arc<AtomicBool>,
 ) -> Result<String> {
-    generate_with(llm, transcript, system, max_tokens, slice, progress, cancelled, 0.4, 1.15, None)
+    let temperature = if system == TASKS_PART_PROMPT { 0.0 } else { 0.4 };
+    generate_with(llm, transcript, system, max_tokens, slice, progress, cancelled, temperature, 1.15, None)
 }
 
 fn generate_with(
@@ -343,9 +367,14 @@ fn generate_with(
     };
 
     match rc {
-        0 => Ok(String::from_utf8(state.out.into_inner().unwrap())?.trim().to_string()),
-        -4 => Err(anyhow!("расшифровка не влезла в контекст")),
+        0 => {
+            let text = String::from_utf8(state.out.into_inner().unwrap())?;
+            anyhow::ensure!(!text.trim().is_empty(), "Модель вернула пустой ответ. Попробуйте ещё раз.");
+            Ok(text.trim().to_owned())
+        }
+        -4 => Err(ContextLimit.into()),
         -5 => Err(anyhow!("отменено")),
+        -7 | -8 => Err(GenerationLimit.into()),
         _ => Err(anyhow!("генерация не удалась ({rc})")),
     }
 }
@@ -368,6 +397,9 @@ fn load(app: &AppHandle, n_ctx: c_int) -> Result<Llm> {
 }
 
 fn load_path(model: &std::path::Path, n_ctx: c_int) -> Result<Llm> {
+    if !cpu_supported() {
+        return Err(anyhow!("Qwen requires AVX2, FMA and F16C on Windows x64"));
+    }
     if !model.exists() {
         return Err(anyhow!("модель саммери не скачана"));
     }
@@ -379,22 +411,17 @@ fn load_path(model: &std::path::Path, n_ctx: c_int) -> Result<Llm> {
     Ok(Llm(handle))
 }
 
-/// На сколько кусков резать текст, чтобы каждый влез в бюджет контекста.
-fn parts_for(llm: &Llm, text: &str) -> Result<usize> {
-    parts_for_budget(llm, text, PART_BUDGET)
-}
+mod budget;
+mod tasks;
 
-fn parts_for_budget(llm: &Llm, text: &str, budget: usize) -> Result<usize> {
+fn token_count(llm: &Llm, text: &str) -> Result<usize> {
     let text_c = CString::new(text)?;
     let tokens = unsafe { sf_llm_count_tokens(llm.0, text_c.as_ptr()) };
-    if tokens < 0 {
-        return Err(anyhow!("текст не токенизировался"));
-    }
-    Ok(((tokens as usize).div_ceil(budget)).max(1))
+    if tokens < 0 { return Err(anyhow!("текст не токенизировался")); }
+    Ok(tokens as usize)
 }
 
-/// Полное саммери: длинная расшифровка режется на куски по бюджету токенов,
-/// куски сводятся финальным проходом. Модель грузится один раз.
+/// Саммери с проверкой бюджета токенов на каждом уровне свода.
 pub fn summarize(
     app: &AppHandle,
     transcript: &str,
@@ -402,44 +429,25 @@ pub fn summarize(
     progress: impl Fn(u8) + Send + Sync + Clone + 'static,
     cancelled: Arc<AtomicBool>,
 ) -> Result<String> {
-    let llm = load(app, N_CTX)?;
-    let parts_n = parts_for(&llm, transcript)?;
-    let (system, merge) = if kind == "meeting" || kind.is_empty() {
-        (SYSTEM_PROMPT, MERGE_PROMPT)
+    summarize_with(&model_path(app), transcript, kind, progress, cancelled)
+}
+
+/// Проверка без запуска приложения и без доступа к каталогу встреч.
+pub fn summarize_with(
+    model: &std::path::Path,
+    transcript: &str,
+    kind: &str,
+    progress: impl Fn(u8) + Send + Sync + Clone + 'static,
+    cancelled: Arc<AtomicBool>,
+) -> Result<String> {
+    if cancelled.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
+    let llm = load_path(model, N_CTX)?;
+    let result = budget::summarize(&llm, transcript, kind, progress, cancelled)?;
+    if kind == "meeting" || kind.is_empty() {
+        Ok(tasks::review_summary(&result, transcript))
     } else {
-        (SYSTEM_PROMPT_TALK, MERGE_PROMPT_TALK)
-    };
-
-    if parts_n == 1 {
-        return generate(&llm, transcript, system, MAX_TOKENS, (0, 100), progress, cancelled);
+        Ok(result)
     }
-
-    // Куски + финальный свод делят полосу прогресса поровну.
-    let parts = split_into(transcript, parts_n);
-    let slice = 100 / (parts_n + 1) as u8;
-    let mut partials = Vec::new();
-    for (i, part) in parts.iter().enumerate() {
-        let from = slice * i as u8;
-        partials.push(generate(
-            &llm,
-            part,
-            PART_PROMPT,
-            PART_TOKENS,
-            (from, from + slice),
-            progress.clone(),
-            cancelled.clone(),
-        )?);
-    }
-    let merged = partials.join("\n\n---\n\n");
-    generate(
-        &llm,
-        &merged,
-        merge,
-        MERGE_TOKENS,
-        (slice * parts_n as u8, 100),
-        progress,
-        cancelled,
-    )
 }
 
 /// Ответ на вопрос по расшифровке. `timed` — текст, где каждая строка
@@ -470,9 +478,10 @@ pub fn ask_with(
         return Err(anyhow!("вопрос пустой"));
     }
     let llm = load_path(model, N_CTX)?;
-    let parts_n = parts_for(&llm, timed)?;
     let with_question = |prompt: &str| format!("{prompt}\n\nВопрос: {question}");
 
+    let parts = budget::split(&llm, timed, &with_question(ASK_PART_PROMPT), ASK_TOKENS, PART_BUDGET, &cancelled)?;
+    let parts_n = parts.len();
     if parts_n == 1 {
         return generate(
             &llm,
@@ -485,23 +494,20 @@ pub fn ask_with(
         );
     }
 
-    let parts = split_into(timed, parts_n);
-    let slice = 100 / (parts_n + 1) as u8;
+    let at = |i: usize| (100 * i / (parts_n + 1)) as u8;
     let mut notes = Vec::new();
     for (i, part) in parts.iter().enumerate() {
-        let from = slice * i as u8;
         let found = generate(
             &llm,
             part,
             &with_question(ASK_PART_PROMPT),
             ASK_TOKENS,
-            (from, from + slice),
+            (at(i), at(i + 1)),
             progress.clone(),
             cancelled.clone(),
         )?;
         let cleaned = found.trim().trim_end_matches('.');
-        log::debug!("вопрос, кусок {}/{parts_n}: {found}", i + 1);
-        if !cleaned.is_empty() && !cleaned.eq_ignore_ascii_case("нет") {
+        if !cleaned.is_empty() && cleaned.to_lowercase() != "нет" {
             notes.push(found);
         }
     }
@@ -515,7 +521,7 @@ pub fn ask_with(
         &merged,
         &with_question(ASK_MERGE_PROMPT),
         ASK_TOKENS,
-        (slice * parts_n as u8, 100),
+        (at(parts_n), 100),
         progress,
         cancelled,
     )
@@ -666,7 +672,11 @@ pub fn derive_with(
     let b = breakdown(kind).ok_or_else(|| anyhow!("неизвестный разбор «{kind}»"))?;
     let llm = load_path(model, N_CTX)?;
     if kind == "mindmap" { return map_with(&llm, text, progress, cancelled); }
-    let parts_n = parts_for_budget(&llm, text, b.budget)?;
+    let parts = budget::split(&llm, text, b.part_prompt, b.tokens, b.budget, &cancelled)?;
+    let parts_n = parts.len();
+    let assemble = |pieces: &[String]| {
+        if kind == "tasks" { tasks::assemble_checked(pieces, text) } else { (b.assemble)(pieces) }
+    };
 
     // Короткая запись, композиция (письмо, пост): один проход по тексту с
     // промптом «целиком», если он есть, иначе выписки и сборка кодом.
@@ -677,32 +687,29 @@ pub fn derive_with(
             _ => b.part_prompt,
         };
         let out = generate(&llm, text, whole, b.tokens, (0, 100), progress, cancelled)?;
-        return Ok((b.assemble)(&[out]));
+        return Ok(assemble(&[out]));
     }
 
-    let parts = split_into(text, parts_n);
     let merged_pass = if b.merge_prompt.is_some() { 1 } else { 0 };
-    let slice = 100 / (parts_n + merged_pass) as u8;
+    let at = |i: usize| (100 * i / (parts_n + merged_pass)) as u8;
     let mut pieces = Vec::new();
     for (i, part) in parts.iter().enumerate() {
-        let from = slice * i as u8;
         let found = generate(
             &llm,
             part,
             b.part_prompt,
             b.tokens,
-            (from, from + slice),
+            (at(i), at(i + 1)),
             progress.clone(),
             cancelled.clone(),
         )?;
-        log::debug!("разбор {kind}, кусок {}/{parts_n}: {found}", i + 1);
         let cleaned = found.trim().trim_end_matches('.');
-        if !cleaned.is_empty() && !cleaned.eq_ignore_ascii_case("нет") {
+        if !cleaned.is_empty() && cleaned.to_lowercase() != "нет" {
             pieces.push(found);
         }
     }
     let Some(merge_prompt) = b.merge_prompt else {
-        return Ok((b.assemble)(&pieces));
+        return Ok(assemble(&pieces));
     };
     let merged = if pieces.is_empty() {
         "(выписок нет)".to_string()
@@ -714,7 +721,7 @@ pub fn derive_with(
         &merged,
         merge_prompt,
         b.tokens,
-        (slice * parts_n as u8, 100),
+        (at(parts_n), 100),
         progress,
         cancelled,
     )?;
@@ -953,11 +960,19 @@ fn clock_seconds(text: &str) -> Option<u32> {
 /// Тип записи по её началу: "meeting", "talk" (вебинар, лекция,
 /// выступление), "interview" (интервью, подкаст) или "other". Как и
 /// название — маленький контекст и без размышлений.
-pub fn classify(app: &AppHandle, transcript_head: &str) -> Result<String> {
-    classify_with(&model_path(app), transcript_head)
+pub fn classify(app: &AppHandle, transcript_head: &str, cancelled: Arc<AtomicBool>) -> Result<String> {
+    #[cfg(windows)]
+    { crate::kind_worker::classify(&model_path(app), transcript_head, &cancelled) }
+    #[cfg(not(windows))]
+    { classify_local(&model_path(app), transcript_head, cancelled) }
 }
 
 pub fn classify_with(model: &std::path::Path, transcript_head: &str) -> Result<String> {
+    classify_local(model, transcript_head, Arc::new(AtomicBool::new(false)))
+}
+
+fn classify_local(model: &std::path::Path, transcript_head: &str, cancelled: Arc<AtomicBool>) -> Result<String> {
+    if cancelled.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
     let llm = load_path(model, 4096)?;
     let raw = generate(
         &llm,
@@ -971,8 +986,9 @@ pub fn classify_with(model: &std::path::Path, transcript_head: &str) -> Result<S
         24,
         (0, 100),
         |_| {},
-        Arc::new(AtomicBool::new(false)),
+        cancelled,
     )?;
+    if raw.is_empty() { return Err(anyhow!("пустой ответ при определении типа записи")); }
     let word = raw.to_lowercase();
     let kind = if word.contains("встреч") {
         "meeting"
@@ -1072,7 +1088,7 @@ fn translate_chunk(
         .map(|(i, l)| format!("{}. {}", i + 1, l.trim()))
         .collect::<Vec<_>>()
         .join("\n");
-    let raw = generate(
+    let raw = match generate(
         llm,
         &numbered,
         system,
@@ -1080,7 +1096,12 @@ fn translate_chunk(
         slice,
         progress.clone(),
         cancelled.clone(),
-    )?;
+    ) {
+        Ok(text) => text,
+        // A capped batch is retried in halves, just like missing numbers.
+        Err(err) if chunk.len() > 1 && (err.is::<GenerationLimit>() || err.is::<ContextLimit>()) => String::new(),
+        Err(err) => return Err(err),
+    };
     let (parsed, seen) = parse_numbered(&raw, chunk.len());
     let complete = seen == chunk.len() && parsed.iter().all(|p| p.is_some());
     log::debug!(
@@ -1211,32 +1232,6 @@ pub fn title(app: &AppHandle, transcript_head: &str) -> Result<String> {
     Ok(title)
 }
 
-/// Режет текст на n примерно равных кусков по границам предложений.
-fn split_into(text: &str, n: usize) -> Vec<String> {
-    let mut parts = Vec::new();
-    let step = text.len() / n;
-    let mut start = 0;
-    for i in 1..n {
-        let mut cut = (step * i).max(start + 1).min(text.len());
-        while !text.is_char_boundary(cut) {
-            cut += 1;
-        }
-        // К ближайшей границе предложения справа, чтобы не рвать мысль.
-        if let Some(dot) = text[cut..].find(". ") {
-            cut += dot + 1;
-        }
-        while !text.is_char_boundary(cut) {
-            cut += 1;
-        }
-        if cut > start && cut < text.len() {
-            parts.push(text[start..cut].to_string());
-            start = cut;
-        }
-    }
-    parts.push(text[start..].to_string());
-    parts
-}
-
 #[cfg(test)]
 mod tests {
     use super::{assemble_outline, assemble_tasks};
@@ -1325,9 +1320,8 @@ fn map_pass(llm: &Llm, text: &str, slice: (u8,u8), progress: impl Fn(u8)+Send+Sy
 /// Hierarchical reduction keeps long meetings within context; validate every pass.
 fn map_with(llm: &Llm, text: &str, progress: impl Fn(u8) + Send + Sync + Clone + 'static,
     cancelled: Arc<AtomicBool>) -> Result<String> {
-    let n = parts_for_budget(llm, text, 5000)?;
-    if n > 256 { return Err(anyhow!("Запись слишком длинная для карты; разделите её на части")); }
-    let parts = split_into(text, n.max(1));
+    let parts = budget::split(llm, text, crate::mindmap::PROMPT, 2600, 5000, &cancelled)?;
+    if parts.len() > 256 { return Err(anyhow!("Запись слишком длинная для карты; разделите её на части")); }
     let mut maps = Vec::new();
     for (i, part) in parts.iter().enumerate() {
         maps.push(map_pass(llm,part,((i*70/parts.len()) as u8,((i+1)*70/parts.len()) as u8),

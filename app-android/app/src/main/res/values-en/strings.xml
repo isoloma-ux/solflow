@@ -524,6 +524,7 @@
     <string name="project_actions">Project actions</string>
     <string name="whatsnew_body_111">• Chinese, Korean, Japanese, German, French and Spanish interface languages.\n• Language search now works from the first letter, regardless of case.\n• More compact project menus, AI markers in project pickers, and clearer settings and About sections on mobile.\n• Project actions have icons; deletion is highlighted in red and requires confirmation.</string>
     <string name="whatsnew_body_120">• GigaAM v4 transcribes Russian and English while you speak and inserts the finished text when you stop.\n• Download GigaAM v4 in Settings under Dictation.</string>
+    <string name="whatsnew_body_131">• Highlighting no longer shifts the text during playback or search.\n• Cancel buttons are easier to tap in the recordings list and in a meeting.\n• For transcripts without audio, TalkBack reads the timestamp without offering playback.</string>
     <string name="whatsnew_body_130">• When selected, GigaAM v4 now transcribes meetings and audio files in Russian and English. Only GigaAM v4 is needed for recognition.\n• In Auto mode, NVIDIA Nemotron 3 identifies who spoke when in a meeting.</string>
     <string name="whatsnew_body_121">• GigaAM v4 is now listed under Models. Download and select it from the list.</string>
     <string name="gigaam_v4_model_description">Recognizes Russian and English. Dictation text appears as you speak. Meetings and audio files include timestamps for each phrase.</string>

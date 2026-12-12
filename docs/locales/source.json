@@ -828,7 +828,24 @@
     "Выбирайте модель по языку записи. Для русского и английского подойдёт GigaAM v4.": "Choose a model for the language of your recording. GigaAM v4 supports Russian and English.",
     "Диктовка, встречи и аудиофайлы на русском и английском.": "Dictation, meetings and audio files in Russian and English.",
     "Выберите модель в разделе «Модели».": "Choose a speech model under Models.",
-    "Скачать и выбрать": "Download and select"
+    "Скачать и выбрать": "Download and select",
+    "Автоопределение": "Detect automatically",
+    "В очереди на разделение голосов": "Queued for speaker detection",
+    "Говорящие определены": "Speakers identified",
+    "Разделение голосов отменено": "Speaker detection cancelled",
+    "Проверить фрагменты ({0})": "Review segments ({0})",
+    "Не удалось скопировать текст": "Could not copy the text",
+    "Тип записи": "Recording type",
+    "Тип записи не определён. Выберите его вручную.": "Recording type not detected. Select it manually.",
+    "Готовые расшифровки открываются без запуска Qwen. На Windows для работы Qwen больше не нужен AVX-512.": "Opening a saved transcript no longer starts Qwen. On Windows, Qwen no longer requires AVX-512.",
+    "Поиск работает без перезагрузки текста. Кнопка «Проверить фрагменты» покажет реплики, где нужно уточнить говорящего.": "Search keeps the transcript in place. Select “Review segments” to see where the speaker needs checking.",
+    "Если разделение голосов не удалось, в окне встречи появится сообщение об ошибке. Прежняя разметка останется доступна.": "If speaker detection fails, the meeting shows an error and keeps the previous speaker labels available.",
+    "Sol Flow собирает саммери длинных встреч по частям и проверяет, не оборвался ли ответ модели.": "Sol Flow summarizes long meetings in sections and checks for truncated responses from the model.",
+    "В разборе «Решения и задачи» действуют более строгие правила отбора поручений.": "“Decisions and tasks” uses stricter criteria to identify action items.",
+    "Модель не завершила ответ. Попробуйте ещё раз.": "The model did not finish its response. Try again.",
+    "Расшифровка не поместилась в контекст модели.": "The transcript exceeds the model’s context limit.",
+    "Расшифровка изменилась. Повторите обработку.": "The transcript has changed. Process it again.",
+    "Модель вернула пустой ответ. Попробуйте ещё раз.": "The model returned an empty response. Try again."
   },
   "guide": [
     {
@@ -3365,6 +3382,25 @@
     "No speech model selected",
     "Select another speech model first",
     "Recognizes Russian and English. Dictation text appears as you speak. Meetings and audio files include timestamps for each phrase.",
-    "Choose GigaAM v4 for Russian and English dictation, meetings, and audio files. For other languages, choose a model that supports the recording language."
+    "Choose GigaAM v4 for Russian and English dictation, meetings, and audio files. For other languages, choose a model that supports the recording language.",
+    "Queued for speaker detection",
+    "Speakers identified",
+    "Speaker detection cancelled",
+    "Review segments ({0})",
+    "Could not copy the text",
+    "Recording type",
+    "Recording type not detected. Select it manually.",
+    "Opening a saved transcript no longer starts Qwen. On Windows, Qwen no longer requires AVX-512.",
+    "Search keeps the transcript in place. Select “Review segments” to see where the speaker needs checking.",
+    "If speaker detection fails, the meeting shows an error and keeps the previous speaker labels available.",
+    "Sol Flow summarizes long meetings in sections and checks for truncated responses from the model.",
+    "“Decisions and tasks” uses stricter criteria to identify action items.",
+    "Highlighting no longer shifts the text during playback or search.",
+    "Cancel buttons are easier to tap in the recordings list and in a meeting.",
+    "For transcripts without audio, TalkBack reads the timestamp without offering playback.",
+    "The model did not finish its response. Try again.",
+    "The transcript exceeds the model’s context limit.",
+    "The transcript has changed. Process it again.",
+    "The model returned an empty response. Try again."
   ]
 }

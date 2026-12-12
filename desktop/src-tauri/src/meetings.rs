@@ -458,29 +458,50 @@ pub fn load_extras(app: &AppHandle, id: i64) -> Extras {
         .unwrap_or_default()
 }
 
-fn save_extras(app: &AppHandle, id: i64, extras: &Extras) {
-    let path = dir(app, id).join("extras.json");
-    if path.parent().map(|p| p.exists()).unwrap_or(false) {
-        let _ = std::fs::write(path, serde_json::to_string_pretty(extras).unwrap());
+fn read_extras(path: &Path) -> Result<Extras> {
+    match std::fs::read(path) {
+        Ok(data) => Ok(serde_json::from_slice(&data)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Extras::default()),
+        Err(e) => Err(e.into()),
     }
+}
+
+fn try_save_extras(app: &AppHandle, id: i64, extras: &Extras) -> Result<()> {
+    crate::transcript_store::atomic_write(
+        &dir(app, id).join("extras.json"), &serde_json::to_vec_pretty(extras)?,
+    )?;
     crate::mcp::invalidate(app);
+    Ok(())
 }
 
 pub fn clear_extra(app: &AppHandle, id: i64, kind: &str) {
     let mut extras = load_extras(app, id);
     if extras.items.remove(kind).is_some() {
-        save_extras(app, id, &extras);
+        if let Err(e) = try_save_extras(app, id, &extras) { log::warn!("разбор не удалён: {e}"); }
     }
 }
 
-/// Тип записи руками — из списка в шапке встречи.
-pub fn set_kind(app: &AppHandle, id: i64, kind: &str) {
-    if !["meeting", "talk", "interview", "other"].contains(&kind) {
-        return;
+/// Preserve manual choices and existing analyses, even if an old automatic
+/// classification finishes after the user edits the type.
+fn write_kind(path: &Path, kind: &str, automatic: bool) -> Result<()> {
+    if !matches!(kind, "meeting" | "talk" | "interview" | "other") {
+        return Err(anyhow!("неизвестный тип записи"));
     }
-    let mut extras = load_extras(app, id);
-    extras.kind = kind.to_string();
-    save_extras(app, id, &extras);
+    let mut extras = read_extras(path)?;
+    if automatic && !extras.kind.is_empty() { return Ok(()); }
+    extras.kind = kind.to_owned();
+    crate::transcript_store::atomic_write(path, &serde_json::to_vec_pretty(&extras)?)?;
+    Ok(())
+}
+
+pub fn set_kind(app: &AppHandle, id: i64, kind: &str) -> Result<()> {
+    let state = app.state::<MeetingState>();
+    let busy = state.cancel.lock().unwrap();
+    if busy.contains_key(&id) { return Err(anyhow!("запись сейчас обрабатывается")); }
+    write_kind(&dir(app, id).join("extras.json"), kind, false)?;
+    drop(busy);
+    crate::mcp::invalidate(app);
+    Ok(())
 }
 
 /// Начало расшифровки для коротких запросов к модели — названия и типа.
@@ -496,48 +517,77 @@ fn transcript_head(segments: &[Segment]) -> String {
     head
 }
 
-/// Определить тип записи моделью, если ещё не определён. Ошибка не
-/// страшна — окно считает запись встречей, а тип можно выбрать руками.
-fn classify_if_needed(app: &AppHandle, id: i64, segments: &[Segment]) {
-    let mut extras = load_extras(app, id);
-    if !extras.kind.is_empty() {
-        return;
+/// Classification uses only the transcript prefix. Its result is optional
+/// after transcription, and never replaces an existing type.
+fn classify_if_needed(app: &AppHandle, id: i64, segments: &[Segment], flag: Arc<AtomicBool>) -> Result<()> {
+    if !load_extras(app, id).kind.is_empty() { return Ok(()); }
+    if segments.is_empty() { return Err(anyhow!("расшифровки нет")); }
+    if flag.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
+    let kind = crate::summary::classify(app, &transcript_head(segments), flag.clone())?;
+    if flag.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
+    write_kind(&dir(app, id).join("extras.json"), &kind, true)?;
+    crate::mcp::invalidate(app);
+    Ok(())
+}
+
+impl MeetingState {
+    /// Reserve phase + cancellation together. A delayed request from a
+    /// previous render must never overwrite another operation's phase.
+    fn reserve_analysis(&self, id: i64, name: &'static str) -> Option<Arc<AtomicBool>> {
+        let mut cancel = self.cancel.lock().unwrap();
+        let mut phase = self.phase.lock().unwrap();
+        if cancel.contains_key(&id) || phase.contains_key(&id) { return None; }
+        let flag = Arc::new(AtomicBool::new(false));
+        cancel.insert(id, flag.clone());
+        phase.insert(id, name);
+        Some(flag)
     }
-    match crate::summary::classify(app, &transcript_head(segments)) {
-        Ok(kind) => {
-            extras.kind = kind;
-            save_extras(app, id, &extras);
+
+    fn wait_engine(&self, flag: &AtomicBool) -> Result<std::sync::MutexGuard<'_, ()>> {
+        loop {
+            if flag.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
+            match self.engine_gate.try_lock() {
+                Ok(guard) => return Ok(guard),
+                Err(std::sync::TryLockError::WouldBlock) =>
+                    std::thread::sleep(std::time::Duration::from_millis(100)),
+                Err(std::sync::TryLockError::Poisoned(_)) =>
+                    return Err(anyhow!("движок недоступен")),
+            }
         }
-        Err(e) => log::warn!("тип записи не определился: {e}"),
     }
 }
 
-/// Тип записи по кнопке окна — для встреч, расшифрованных до того, как
-/// тип появился. Модель должна быть уже скачана — проверяет окно.
-pub fn detect_kind(app: &AppHandle, id: i64) {
+/// Only an explicit UI action starts this job. Viewing a saved recording
+/// must not load a multi-gigabyte model, especially after an interrupted job.
+pub fn detect_kind(app: &AppHandle, id: i64) -> bool {
+    if !load_extras(app, id).kind.is_empty() { return false; }
     let state = app.state::<MeetingState>();
-    if state.phase.lock().unwrap().contains_key(&id) {
-        return;
-    }
-    if !load_extras(app, id).kind.is_empty() {
-        return;
-    }
-    state.phase.lock().unwrap().insert(id, "classifying");
+    let Some(flag) = state.reserve_analysis(id, "classifying") else { return false; };
     notify(app);
     let app = app.clone();
     std::thread::spawn(move || {
-        let gate = app.state::<MeetingState>().engine_gate.clone();
-        let _turn = gate.lock().unwrap();
-        let segments = load_transcript(&app, id);
-        if !segments.is_empty() {
-            classify_if_needed(&app, id, &segments);
-        }
         let state = app.state::<MeetingState>();
+        let result = (|| -> Result<()> {
+            crate::sync::wait_for_prior_sync(&app, &|| flag.load(Ordering::Relaxed))?;
+            let _guard = state.wait_engine(&flag)?;
+            let segments = load_transcript(&app, id);
+            classify_if_needed(&app, id, &segments, flag.clone())
+        })();
         state.phase.lock().unwrap().remove(&id);
-        use tauri::Emitter;
+        state.cancel.lock().unwrap().remove(&id);
+        let status = match result {
+            Ok(()) => "done",
+            Err(_) if flag.load(Ordering::Relaxed) => "cancelled",
+            Err(error) => {
+                log::warn!("тип записи не определился: {error}");
+                "failed"
+            }
+        };
+        let _ = app.emit("solflow-kind-result", serde_json::json!({"id": id, "status": status}));
         let _ = app.emit("solflow-extras", id);
         notify(&app);
     });
+    true
 }
 
 /// Расшифровка со временем в начале строк — для вопросов к записи. Реплики
@@ -556,6 +606,7 @@ pub fn timed_text(meta: &Meta, segments: &[Segment]) -> String {
     let name = |spk: u32| {
         meta.names
             .get(&spk.to_string())
+            .filter(|name| !name.trim().is_empty())
             .cloned()
             .unwrap_or_else(|| format!("Говорящий {}", spk + 1))
     };
@@ -1161,6 +1212,56 @@ impl Downsampler {
 mod tests {
     use super::{Downsampler, SAMPLE_RATE};
 
+    #[test]
+    fn speaker_metadata_failure_restores_previous_or_partial_transcript() {
+        use crate::transcript_store::{read_visible, TranscriptDraft};
+        for name in ["transcript.json", "transcript.partial.json"] {
+            let meeting = tempfile::tempdir().unwrap();
+            let path = meeting.path();
+            std::fs::write(path.join(name), b"previous").unwrap();
+            let draft = TranscriptDraft::begin(path).unwrap();
+            std::fs::create_dir(path.join("meta.json")).unwrap(); // Force rename failure.
+            assert!(draft.save_speakers(b"new", b"names").is_err());
+            assert_eq!(read_visible(path).unwrap(), b"previous");
+            std::fs::remove_dir(path.join("meta.json")).unwrap();
+            let retry = TranscriptDraft::begin(path).unwrap();
+            retry.save_speakers(b"new", b"names").unwrap();
+            assert_eq!(read_visible(path).unwrap(), b"new");
+            assert_eq!(std::fs::read(path.join("meta.json")).unwrap(), b"names");
+        }
+    }
+
+    #[test]
+    fn classification_and_diarization_have_an_exclusive_cancellable_slot() {
+        let state = super::MeetingState::new();
+        for (first, second) in [("classifying", "speaker_queue"), ("speaker_queue", "classifying")] {
+            let flag = state.reserve_analysis(7, first).unwrap();
+            assert!(state.reserve_analysis(7, second).is_none());
+            assert_eq!(state.phase.lock().unwrap()[&7], first);
+            let _busy = state.engine_gate.lock().unwrap();
+            state.cancel.lock().unwrap().remove(&7).unwrap().store(true, super::Ordering::Relaxed);
+            assert!(state.wait_engine(&flag).is_err());
+            state.phase.lock().unwrap().remove(&7);
+        }
+    }
+
+    #[test]
+    fn automatic_kind_never_replaces_manual_type_or_existing_analyses() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("extras.json");
+        std::fs::write(&path, br#"{"kind":"","items":{"tasks":"original"}}"#).unwrap();
+        super::write_kind(&path, "meeting", true).unwrap();
+        super::write_kind(&path, "talk", false).unwrap();
+        super::write_kind(&path, "interview", true).unwrap();
+        assert!(super::write_kind(&path, "invalid", true).is_err());
+        let stored: super::Extras = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(stored.kind, "talk");
+        assert_eq!(stored.items["tasks"], "original");
+        std::fs::write(&path, b"incomplete").unwrap();
+        assert!(super::write_kind(&path, "meeting", true).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"incomplete");
+    }
+
     fn tone(src: usize, seconds: usize) -> Vec<f32> {
         (0..src * seconds)
             .map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / src as f32).sin())
@@ -1446,8 +1547,13 @@ fn transcribe_job(app: &AppHandle, id: i64) -> Result<()> {
     }
     // Тип записи — тем же коротким заходом: от него зависят саммери и
     // набор разборов.
-    if crate::summary::model_ready(app) {
-        classify_if_needed(app, id, &segments);
+    if crate::summary::model_ready(app) && !cancelled() {
+        let flag = state.cancel.lock().unwrap().get(&id).cloned();
+        if let Some(flag) = flag {
+            if let Err(error) = classify_if_needed(app, id, &segments, flag) {
+                if !cancelled() { log::warn!("тип записи не определился: {error}"); }
+            }
+        }
     }
 
     save_meta(app, id, &meta);
@@ -1573,6 +1679,8 @@ fn derive_job(app: &AppHandle, id: i64, kind: &'static str, flag: Arc<AtomicBool
     }
     // Композициям (письмо, пост) время реплик ни к чему, выпискам — опора
     // для ссылок.
+    let extras_path = dir(app, id).join("extras.json");
+    let original = read_extras(&extras_path)?.items.remove(kind);
     let timed = crate::summary::breakdown(kind).map(|b| b.timed).unwrap_or(true);
     let text = if timed {
         timed_text(&meta, &segments)
@@ -1613,9 +1721,16 @@ fn derive_job(app: &AppHandle, id: i64, kind: &'static str, flag: Arc<AtomicBool
         let _ = app.emit("solflow-extras", id);
         return Ok(());
     }
-    let mut extras = load_extras(app, id);
+    anyhow::ensure!(!result.trim().is_empty(), "Модель вернула пустой ответ. Попробуйте ещё раз.");
+    let mut extras = read_extras(&extras_path)?;
+    let current = load_meta(app, id).ok_or_else(|| anyhow!("встреча пропала"))?;
+    if extras.items.get(kind) != original.as_ref() || load_transcript(app, id) != segments
+        || (timed && current.names != meta.names) {
+        return Err(anyhow!("Расшифровка изменилась. Повторите обработку."));
+    }
+    if flag.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
     extras.items.insert(kind.to_string(), result);
-    save_extras(app, id, &extras);
+    try_save_extras(app, id, &extras)?;
     use tauri::Emitter;
     let _ = app.emit("solflow-extras", id);
     Ok(())
@@ -1759,6 +1874,22 @@ fn summarize_job(app: &AppHandle, id: i64, flag: Arc<AtomicBool>) -> Result<()> 
     state.progress.lock().unwrap().insert(id, 0);
     notify(app);
 
+    let segments = load_transcript(app, id);
+    if segments.is_empty() {
+        return Err(anyhow!("расшифровки ещё нет"));
+    }
+    // Don't immediately re-enter the native DLL in the main process if
+    // classification failed in a worker. A manual type skips this step.
+    classify_if_needed(app, id, &segments, flag.clone())?;
+    if flag.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
+    let kind = read_extras(&dir(app, id).join("extras.json"))?.kind;
+    let original = load_meta(app, id).ok_or_else(|| anyhow!("встреча пропала"))?;
+    let text = if kind == "meeting" || kind.is_empty() {
+        timed_text(&original, &segments)
+    } else {
+        segments.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join("\n")
+    };
+
     // Кто считает — в лог и в окно: пользователь с видеокартой должен
     // видеть, что она в деле (и мы — если вдруг нет).
     let devices = crate::summary::devices();
@@ -1767,21 +1898,6 @@ fn summarize_job(app: &AppHandle, id: i64, flag: Arc<AtomicBool>) -> Result<()> 
         use tauri::Emitter;
         let _ = app.emit("solflow-summary-device", devices);
     }
-
-    let segments = load_transcript(app, id);
-    if segments.is_empty() {
-        return Err(anyhow!("расшифровки ещё нет"));
-    }
-    let text: String = segments
-        .iter()
-        .map(|s| s.text.as_str())
-        .collect::<Vec<_>>()
-        .join(" ");
-
-    if load_extras(app, id).kind.is_empty() {
-        classify_if_needed(app, id, &segments);
-    }
-    let kind = load_extras(app, id).kind;
     let progress_app = app.clone();
     let summary = crate::summary::summarize(
         app,
@@ -1792,13 +1908,18 @@ fn summarize_job(app: &AppHandle, id: i64, flag: Arc<AtomicBool>) -> Result<()> 
             state.progress.lock().unwrap().insert(id, pct);
             notify(&progress_app);
         },
-        flag,
+        flag.clone(),
     )?;
-
+    anyhow::ensure!(!summary.trim().is_empty(), "Модель вернула пустой ответ. Попробуйте ещё раз.");
     let mut meta = load_meta(app, id).ok_or_else(|| anyhow!("встреча пропала"))?;
+    if meta.summary != original.summary || meta.names != original.names
+        || read_extras(&dir(app, id).join("extras.json"))?.kind != kind
+        || load_transcript(app, id) != segments {
+        return Err(anyhow!("Расшифровка изменилась. Повторите обработку."));
+    }
+    if flag.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
     meta.summary = summary;
-    save_meta(app, id, &meta);
-    Ok(())
+    try_save_meta(app, id, &meta)
 }
 
 /// Саммери и название для встречи, приехавшей по синхронизации готовой,
@@ -1913,60 +2034,51 @@ pub fn autotitle(app: &AppHandle, id: i64) {
 /// поверх.
 pub fn diarize(app: &AppHandle, id: i64, num_speakers: i32) {
     let state = app.state::<MeetingState>();
-    {
-        let mut cancel = state.cancel.lock().unwrap();
-        if cancel.contains_key(&id) {
-            return;
-        }
-        cancel.insert(id, Arc::new(AtomicBool::new(false)));
-    }
-    state.progress.lock().unwrap().insert(id, 0);
-    state.phase.lock().unwrap().insert(
-        id,
-        if crate::diarize::ready_for(app, num_speakers) {
-            "diarizing"
-        } else {
-            "downloading"
-        },
-    );
+    let Some(flag) = state.reserve_analysis(id, "speaker_queue") else { return; };
     notify(app);
-
     let app = app.clone();
     std::thread::spawn(move || {
-        let result = diarize_job(&app, id, num_speakers);
         let state = app.state::<MeetingState>();
+        let cancelled = || flag.load(Ordering::Relaxed);
+        // Share the existing inference queue. In particular two simultaneous
+        // downloads must not truncate the same embedding.part file.
+        let result = (|| -> Result<()> {
+            crate::sync::wait_for_prior_sync(&app, &cancelled)?;
+            let _guard = state.wait_engine(&flag)?;
+            let mut trace = crate::report::SpeakerTrace::new(
+                num_speakers, crate::diarize::has_nemotron(num_speakers));
+            let result = diarize_job(&app, id, num_speakers, &mut trace, &cancelled);
+            if result.is_ok() || cancelled() {
+                crate::report::SpeakerTrace::clear(&app);
+            } else {
+                trace.failed = true;
+                trace.mark(&app, trace.stage);
+            }
+            result
+        })();
 
-        match result {
-            Ok(speakers) => {
-                if let Some(mut m) = load_meta(&app, id) {
-                    m.speakers = speakers as u32;
-                    m.names = (0..speakers).map(|i| (i.to_string(), String::new())).collect(); // Blank names are sync tombstones.
-                    save_meta(&app, id, &m);
-                }
-            }
-            Err(e) => {
-                log::error!("диаризация не удалась: {e}");
-                let _ = app.emit("solflow-diarize-failed", format!("{e}"));
-            }
-        }
-        state.cancel.lock().unwrap().remove(&id);
         state.progress.lock().unwrap().remove(&id);
         state.phase.lock().unwrap().remove(&id);
+        state.cancel.lock().unwrap().remove(&id);
+        let event = match result {
+            Ok(()) => serde_json::json!({"id":id, "status":"done"}),
+            Err(_) if cancelled() => serde_json::json!({"id":id, "status":"cancelled"}),
+            Err(e) => {
+                log::error!("диаризация не удалась: {e}");
+                serde_json::json!({"id":id, "status":"failed", "error":e.to_string()})
+            }
+        };
+        let _ = app.emit("solflow-diarize-result", event);
         notify(&app);
     });
 }
 
-fn diarize_job(app: &AppHandle, id: i64, num_speakers: i32) -> Result<usize> {
+fn diarize_job(
+    app: &AppHandle, id: i64, num_speakers: i32, trace: &mut crate::report::SpeakerTrace,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<()> {
+    use crate::report::SpeakerStage;
     let state = app.state::<MeetingState>();
-    let cancelled = || {
-        state
-            .cancel
-            .lock()
-            .unwrap()
-            .get(&id)
-            .map(|f| f.load(Ordering::Relaxed))
-            .unwrap_or(true)
-    };
     let report = |pct: u8| {
         let changed = state.progress.lock().unwrap().insert(id, pct) != Some(pct);
         if changed {
@@ -1975,12 +2087,17 @@ fn diarize_job(app: &AppHandle, id: i64, num_speakers: i32) -> Result<usize> {
     };
 
     if !crate::diarize::ready_for(app, num_speakers) {
-        crate::diarize::download(app, &report, &cancelled)?;
-        state.phase.lock().unwrap().insert(id, "diarizing");
+        trace.mark(app, SpeakerStage::Download);
+        state.phase.lock().unwrap().insert(id, "downloading");
         report(0);
-        notify(app);
+        crate::diarize::download(app, &report, cancelled)?;
     }
-
+    if cancelled() { return Err(anyhow!("отменено")); }
+    trace.mark(app, SpeakerStage::Analyze);
+    // Nemotron doesn't report partial progress. Don't display a frozen 0%.
+    state.progress.lock().unwrap().remove(&id);
+    state.phase.lock().unwrap().insert(id, "diarizing");
+    notify(app);
     let segments = load_transcript(app, id);
     if segments.is_empty() {
         return Err(anyhow!("расшифровки нет"));
@@ -1993,20 +2110,35 @@ fn diarize_job(app: &AppHandle, id: i64, num_speakers: i32) -> Result<usize> {
         &bounds,
         num_speakers,
         &report,
-        &cancelled,
+        cancelled,
     )?;
-
+    if cancelled() { return Err(anyhow!("отменено")); }
+    trace.mark(app, SpeakerStage::Assign);
     let (assignments, count) = crate::speaker_attribution::assign(&bounds, &turns);
     if count == 0 { return Err(anyhow!("голоса не найдены; прежняя разметка сохранена")); }
     if cancelled() { return Err(anyhow!("отменено")); }
+    if load_transcript(app, id) != segments {
+        return Err(anyhow!("расшифровка изменилась; откройте запись заново"));
+    }
     let labelled: Vec<Segment> = segments.into_iter().zip(assignments)
         .map(|(s, label)| Segment { spk: label.speaker, spk_review: label.speaker.is_none(), voices: label.voices, ..s }).collect();
     // Keep the old labels/names and original acoustic turns locally, without
     // changing the sync allowlist or splitting words by approximate timing.
     let backup = crate::transcript_store::TranscriptDraft::begin(&dir(app, id))?;
     crate::transcript_store::atomic_write(&backup.version.join("diarization-turns.json"), &serde_json::to_vec(&turns)?)?;
-    save_transcript(app, id, &labelled)?;
-    Ok(count)
+    if cancelled() { return Err(anyhow!("отменено")); }
+    trace.mark(app, SpeakerStage::Save);
+    let mut m = load_meta(app, id).ok_or_else(|| anyhow!("встреча пропала"))?;
+    m.speakers = count as u32;
+    m.names = (0..count).map(|i| (i.to_string(), String::new())).collect(); // Sync tombstones.
+    m.updated = now_ms();
+    let transcript = serde_json::to_vec(&labelled)?;
+    let meta = serde_json::to_vec_pretty(&m)?;
+    if cancelled() { return Err(anyhow!("отменено")); }
+    backup.save_speakers(&transcript, &meta)?;
+    crate::mcp::invalidate(app);
+    crate::sync::touch(app);
+    Ok(())
 }
 
 // --- импорт ----------------------------------------------------------------

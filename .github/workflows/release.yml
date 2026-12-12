@@ -73,6 +73,7 @@ jobs:
           cmake -S llama-shim -B shim-build -A x64 \
             -DLLAMA_DIR="$PWD/../../llama.cpp" -DSF_VULKAN=ON
           cmake --build shim-build --config Release -j 4
+          python ../../scripts/check-windows-llama.py shim-build/Release/solflow_llama.dll --cache shim-build/CMakeCache.txt
           mkdir -p llama/lib
           cp shim-build/Release/solflow_llama.dll llama/lib/
           cp shim-build/Release/solflow_llama.lib llama/lib/

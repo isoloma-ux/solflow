@@ -137,39 +137,38 @@ fn release_download(
     crate::net::download(url, target, report, &|| false)?;
     verify(target, digest)
 }
-fn unzip(archive: &Path, dir: &Path) -> Result<()> {
-    #[cfg(target_os = "macos")]
-    let out = crate::sys::command("/usr/bin/ditto")
-        .args(["-x", "-k"])
-        .arg(archive)
-        .arg(dir)
-        .output()?;
-    #[cfg(windows)]
-    let out = crate::sys::command("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command"])
-        .arg(format!(
-            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-            archive.display().to_string().replace('\'', "''"),
-            dir.display().to_string().replace('\'', "''")
-        ))
-        .output()?;
-    if !out.status.success() {
-        return Err(anyhow!("Не удалось распаковать компонент загрузки."));
-    }
-    Ok(())
-}
-fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
-    for e in std::fs::read_dir(dir).ok()?.flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            if let Some(f) = find_file(&p, name) {
-                return Some(f);
-            }
-        } else if p.file_name().map(|f| f == name).unwrap_or(false) {
-            return Some(p);
+// Pick a single regular file from the already SHA-256 verified ZIP. Never
+// materialize arbitrary archive paths or rely on shell extraction succeeding.
+fn extract_helper(archive: &Path, name: &str, staged: &Path) -> Result<()> {
+    use std::io::Read;
+    const MAX_BYTES: u64 = 512 * 1024 * 1024;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(archive)?)?;
+    let mut found = None;
+    for i in 0..zip.len() {
+        let entry = zip.by_index(i)?;
+        if entry.is_file()
+            && entry
+                .enclosed_name()
+                .and_then(|path| path.file_name().map(|file| file == name))
+                == Some(true)
+        {
+            anyhow::ensure!(found.is_none(), "В архиве несколько файлов {name}");
+            found = Some(i);
         }
     }
-    None
+    let index = found.ok_or_else(|| anyhow!("В архиве нет {name}"))?;
+    let entry = zip.by_index(index)?;
+    let size = entry.size();
+    anyhow::ensure!((1..=MAX_BYTES).contains(&size), "Неверный размер {name}");
+    let mut tmp = tempfile::NamedTempFile::new_in(
+        staged
+            .parent()
+            .ok_or_else(|| anyhow!("Нет папки компонента"))?,
+    )?;
+    let written = std::io::copy(&mut entry.take(size + 1), tmp.as_file_mut())?;
+    anyhow::ensure!(written == size, "Не удалось распаковать {name}");
+    tmp.persist(staged)?;
+    Ok(())
 }
 fn ffmpeg_install(report: &dyn Fn(u8)) -> Result<()> {
     if ffmpeg().is_some() {
@@ -206,8 +205,6 @@ fn ffmpeg_install(report: &dyn Fn(u8)) -> Result<()> {
     #[cfg(windows)]
     {
         let archive = dir.join("ffmpeg.zip");
-        let unpacked = dir.join("ffmpeg-unpacked");
-        let _ = std::fs::remove_dir_all(&unpacked);
         release_download(
             "yt-dlp/FFmpeg-Builds",
             "ffmpeg-master-latest-win64-gpl.zip",
@@ -220,11 +217,7 @@ fn ffmpeg_install(report: &dyn Fn(u8)) -> Result<()> {
                 })
             },
         )?;
-        unzip(&archive, &unpacked)?;
-        let found =
-            find_file(&unpacked, "ffmpeg.exe").ok_or_else(|| anyhow!("В архиве нет ffmpeg"))?;
-        std::fs::copy(found, &staged)?;
-        let _ = std::fs::remove_dir_all(unpacked);
+        extract_helper(&archive, "ffmpeg.exe", &staged)?;
         let _ = std::fs::remove_file(archive);
     }
     activate(&staged, &executable("ffmpeg"), "-version")?;
@@ -249,16 +242,17 @@ pub fn install(report: &dyn Fn(u8)) -> Result<()> {
     #[cfg(windows)]
     let (yt, deno_zip) = ("yt-dlp.exe", "deno-x86_64-pc-windows-msvc.zip");
     let archive = dir.join("deno.zip");
-    let unpacked = dir.join("deno-unpacked");
-    let _ = std::fs::remove_dir_all(&unpacked);
     release_download("denoland/deno", deno_zip, &archive, &|d, t| {
         report(50 + if t > 0 { (d * 25 / t).min(25) as u8 } else { 0 })
     })?;
-    unzip(&archive, &unpacked)?;
     let name = if cfg!(windows) { "deno.exe" } else { "deno" };
-    let found = find_file(&unpacked, name).ok_or_else(|| anyhow!("В архиве нет Deno"))?;
-    activate(&found, &executable("deno"), "--version")?;
-    let _ = std::fs::remove_dir_all(unpacked);
+    let staged = dir.join(if cfg!(windows) {
+        "deno-new.exe"
+    } else {
+        "deno-new"
+    });
+    extract_helper(&archive, name, &staged)?;
+    activate(&staged, &executable("deno"), "--version")?;
     let _ = std::fs::remove_file(archive);
     let staged = dir.join(if cfg!(windows) {
         "yt-dlp-new.exe"
@@ -276,6 +270,42 @@ pub fn install(report: &dyn Fn(u8)) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn selects_only_the_verified_helper_and_preserves_old_files_on_failure() -> Result<()> {
+        use std::io::Write;
+        let dir = tempfile::tempdir()?;
+        let archive = dir.path().join("компоненты.zip");
+        let out = dir.path().join("подготовка.exe");
+        for ambiguous in [false, true] {
+            let mut writer = zip::ZipWriter::new(std::fs::File::create(&archive)?);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            writer.start_file("ffmpeg-master-latest-win64-gpl/bin/ffmpeg.exe", options)?;
+            writer.write_all(b"ffmpeg data")?;
+            writer.start_file("deno.exe", options)?;
+            writer.write_all(b"deno data")?;
+            if ambiguous {
+                writer.start_file("second/ffmpeg.exe", options)?;
+                writer.write_all(b"duplicate")?;
+            }
+            writer.finish()?;
+            std::fs::write(&out, b"old")?;
+            assert!(extract_helper(&archive, "missing.exe", &out).is_err());
+            assert_eq!(std::fs::read(&out)?, b"old");
+            let result = extract_helper(&archive, "ffmpeg.exe", &out);
+            if ambiguous {
+                assert!(result.is_err());
+                assert_eq!(std::fs::read(&out)?, b"old");
+            } else {
+                result?;
+                assert_eq!(std::fs::read(&out)?, b"ffmpeg data");
+                extract_helper(&archive, "deno.exe", &out)?;
+                assert_eq!(std::fs::read(&out)?, b"deno data");
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn incorrect_download_never_passes_checksum() {
         let p = std::env::temp_dir().join(format!("sf-checksum-{}", std::process::id()));

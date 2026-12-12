@@ -41,6 +41,9 @@ mod segmenter;
 pub mod sync;
 #[cfg(has_summary)]
 pub mod summary;
+#[cfg(all(has_summary, any(windows, test)))]
+#[cfg_attr(not(windows), allow(dead_code))]
+mod kind_worker;
 /// Без libsolflow_llama (llama-shim/build-macos.sh не гоняли) саммери
 /// выключено, но всё остальное собирается и работает.
 #[cfg(not(has_summary))]
@@ -84,7 +87,7 @@ mod summary {
     pub fn title(_app: &AppHandle, _transcript_head: &str) -> Result<String> {
         Err(anyhow!("сборка без модели саммери"))
     }
-    pub fn classify(_app: &AppHandle, _transcript_head: &str) -> Result<String> {
+    pub fn classify(_app: &AppHandle, _transcript_head: &str, _cancelled: Arc<AtomicBool>) -> Result<String> {
         Err(anyhow!("сборка без модели саммери"))
     }
     pub struct Breakdown {
@@ -1477,16 +1480,14 @@ fn meetings_audio_purge(app: AppHandle) -> u64 {
 
 /// Тип записи руками: "meeting", "talk", "interview", "other".
 #[tauri::command]
-fn meeting_set_kind(app: AppHandle, id: i64, kind: String) {
-    meetings::set_kind(&app, id, &kind);
+fn meeting_set_kind(app: AppHandle, id: i64, kind: String) -> Result<(), String> {
+    meetings::set_kind(&app, id, &kind).map_err(|e| e.to_string())
 }
 
 /// Тип записи моделью — для встреч без него; без модели ничего не делает.
 #[tauri::command]
-fn meeting_kind_detect(app: AppHandle, id: i64) {
-    if summary::model_ready(&app) {
-        meetings::detect_kind(&app, id);
-    }
+fn meeting_kind_detect(app: AppHandle, id: i64) -> bool {
+    summary::model_ready(&app) && meetings::detect_kind(&app, id)
 }
 
 /// Придумать название по кнопке — для готовых встреч.
@@ -1901,6 +1902,10 @@ fn models_dir(app: AppHandle) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(all(has_summary, windows))]
+    kind_worker::enter_if_requested();
+    #[cfg(all(windows, feature = "diarize"))]
+    diarize::worker::enter_if_requested();
     report::init();
 
     let builder = tauri::Builder::default();

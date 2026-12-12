@@ -21,6 +21,13 @@ class SegmentAdapter(
 
     private var items: List<MeetingSegment> = emptyList()
     private var labels: Map<Int, String> = emptyMap()
+    private var audioAvailable = false
+
+    fun setAudioAvailable(available: Boolean) {
+        if (audioAvailable == available) return
+        audioAvailable = available
+        if (items.isNotEmpty()) notifyItemRangeChanged(0, items.size)
+    }
 
     /** Что ищут в открытой расшифровке; пусто — подсвечивать нечего. */
     private var query = ""
@@ -78,17 +85,22 @@ class SegmentAdapter(
         val s = items[position]
         val context = holder.itemView.context
         holder.time.text = MeetingStore.clockLabel(s.start)
-        holder.time.contentDescription = context.getString(R.string.meeting_listen_at, holder.time.text)
-        holder.time.setOnClickListener { onTimeTap(s.start) }
+        // Текст мог прийти без аудио. В таком случае время остаётся обычной меткой.
+        if (audioAvailable) {
+            holder.time.contentDescription = context.getString(R.string.meeting_listen_at, holder.time.text)
+            holder.time.setOnClickListener { onTimeTap(s.start) }
+        } else {
+            holder.time.contentDescription = null
+            holder.time.setOnClickListener(null)
+        }
+        holder.time.isClickable = audioAvailable
+        holder.time.isFocusable = audioAvailable
         holder.assign.setOnClickListener { onAssign(position, s) }
         holder.assign.visibility = if (s.speakerReview || labels.isNotEmpty() || s.voices.isNotEmpty()) View.VISIBLE else View.GONE
         holder.text.text = Highlight.of(context, s.text, query)
-        // Текущее совпадение подсвечено плашкой: без неё после перехода
-        // непонятно, на какой из подсвеченных реплик ты стоишь.
+        // Меняем только фон, чтобы при воспроизведении не скакали строки.
         val isCurrent = (position == current && query.isNotBlank()) || position == playing
         holder.text.setBackgroundResource(if (isCurrent) R.drawable.bg_card_inner else 0)
-        val pad = if (isCurrent) (8 * context.resources.displayMetrics.density).toInt() else 0
-        holder.text.setPadding(pad, pad, pad, pad)
 
         // Заголовок говорящего — только на смене голоса, как в сценарии
         // пьесы: подписывать каждую реплику было бы шумно. Полоска слева
