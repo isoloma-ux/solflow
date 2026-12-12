@@ -1979,6 +1979,7 @@ class MainActivity : AppCompatActivity() {
         // Встреча могла приехать по синхронизации без звука: расшифровать её
         // здесь нечем, и кнопку заменяет объяснение.
         val hasAudio = MeetingStore.audioFile(this, open.id).exists()
+        segments.setAudioAvailable(hasAudio)
         if (meetingPlayingId != null && meetingPlayingId != open.id) stopPlayback()
         m.meetingPlayerBox.visibility = visibility(hasAudio)
         m.meetingListen.visibility = visibility(hasAudio)
