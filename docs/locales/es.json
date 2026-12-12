@@ -1776,5 +1776,17 @@
   "Review segments ({0})": "Revisar fragmentos ({0})",
   "Could not copy the text": "No se pudo copiar el texto",
   "Recording type": "Tipo de grabación",
-  "Recording type not detected. Select it manually.": "No se detectó el tipo de grabación. Selecciónalo manualmente."
+  "Recording type not detected. Select it manually.": "No se detectó el tipo de grabación. Selecciónalo manualmente.",
+  "Opening a saved transcript no longer starts Qwen. On Windows, Qwen no longer requires AVX-512.": "Abrir una transcripción guardada ya no inicia Qwen. En Windows, Qwen ya no requiere AVX-512.",
+  "Search keeps the transcript in place. Select “Review segments” to see where the speaker needs checking.": "La búsqueda ya no recarga el texto. Selecciona «Revisar fragmentos» para ver dónde hace falta confirmar quién habla.",
+  "If speaker detection fails, the meeting shows an error and keeps the previous speaker labels available.": "Si falla la identificación de los hablantes, verás un mensaje de error en la reunión y se conservarán las etiquetas anteriores.",
+  "Sol Flow summarizes long meetings in sections and checks for truncated responses from the model.": "Sol Flow resume las reuniones largas por partes y comprueba si la respuesta del modelo quedó incompleta.",
+  "“Decisions and tasks” uses stricter criteria to identify action items.": "«Decisiones y tareas» aplica criterios más estrictos para identificar las tareas acordadas.",
+  "Highlighting no longer shifts the text during playback or search.": "El resaltado ya no desplaza el texto durante la reproducción o la búsqueda.",
+  "Cancel buttons are easier to tap in the recordings list and in a meeting.": "Ahora es más fácil pulsar los botones de cancelación en la lista de grabaciones y en la reunión.",
+  "For transcripts without audio, TalkBack reads the timestamp without offering playback.": "En las transcripciones sin audio, TalkBack lee la marca de tiempo sin ofrecer la reproducción.",
+  "The model did not finish its response. Try again.": "El modelo no terminó su respuesta. Inténtalo de nuevo.",
+  "The transcript exceeds the model’s context limit.": "La transcripción supera el límite de contexto del modelo.",
+  "The transcript has changed. Process it again.": "La transcripción ha cambiado. Vuelve a procesarla.",
+  "The model returned an empty response. Try again.": "El modelo devolvió una respuesta vacía. Inténtalo de nuevo."
 }

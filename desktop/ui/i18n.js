@@ -8,6 +8,15 @@
 // собирает на ходу, идут через t().
 
 const EN = {
+  "Готовые расшифровки открываются без запуска Qwen. На Windows для работы Qwen больше не нужен AVX-512.": "Opening a saved transcript no longer starts Qwen. On Windows, Qwen no longer requires AVX-512.",
+  "Поиск работает без перезагрузки текста. Кнопка «Проверить фрагменты» покажет реплики, где нужно уточнить говорящего.": "Search keeps the transcript in place. Select “Review segments” to see where the speaker needs checking.",
+  "Если разделение голосов не удалось, в окне встречи появится сообщение об ошибке. Прежняя разметка останется доступна.": "If speaker detection fails, the meeting shows an error and keeps the previous speaker labels available.",
+  "Sol Flow собирает саммери длинных встреч по частям и проверяет, не оборвался ли ответ модели.": "Sol Flow summarizes long meetings in sections and checks for truncated responses from the model.",
+  "В разборе «Решения и задачи» действуют более строгие правила отбора поручений.": "“Decisions and tasks” uses stricter criteria to identify action items.",
+  "Модель не завершила ответ. Попробуйте ещё раз.": "The model did not finish its response. Try again.",
+  "Расшифровка не поместилась в контекст модели.": "The transcript exceeds the model’s context limit.",
+  "Расшифровка изменилась. Повторите обработку.": "The transcript has changed. Process it again.",
+  "Модель вернула пустой ответ. Попробуйте ещё раз.": "The model returned an empty response. Try again.",
   "Тип записи": "Recording type",
   "Тип записи не определён. Выберите его вручную.": "Recording type not detected. Select it manually.",
   "Автоопределение": "Detect automatically",

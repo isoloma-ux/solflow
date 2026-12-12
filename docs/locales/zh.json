@@ -1776,5 +1776,17 @@
   "Review segments ({0})": "检查片段（{0}）",
   "Could not copy the text": "无法复制文本",
   "Recording type": "录音类型",
-  "Recording type not detected. Select it manually.": "未能识别录音类型，请手动选择。"
+  "Recording type not detected. Select it manually.": "未能识别录音类型，请手动选择。",
+  "Opening a saved transcript no longer starts Qwen. On Windows, Qwen no longer requires AVX-512.": "打开已保存的转写文本时不会再启动 Qwen。Windows 版 Qwen 不再需要 AVX-512。",
+  "Search keeps the transcript in place. Select “Review segments” to see where the speaker needs checking.": "搜索时无需重新加载转写文本。选择“检查片段”可查看需要确认发言人的片段。",
+  "If speaker detection fails, the meeting shows an error and keeps the previous speaker labels available.": "如果发言人识别失败，会议窗口会显示错误消息，原有的发言人标签仍可使用。",
+  "Sol Flow summarizes long meetings in sections and checks for truncated responses from the model.": "Sol Flow 会分段总结长时间的会议，并检查模型的回答是否被截断。",
+  "“Decisions and tasks” uses stricter criteria to identify action items.": "“决定与任务”使用更严格的标准来筛选待办事项。",
+  "Highlighting no longer shifts the text during playback or search.": "播放或搜索时，高亮显示不再导致文字移动。",
+  "Cancel buttons are easier to tap in the recordings list and in a meeting.": "在录音列表和会议页面中，取消按钮更容易点按。",
+  "For transcripts without audio, TalkBack reads the timestamp without offering playback.": "对于没有音频的转写文本，TalkBack 只会读出时间戳，不再提示播放。",
+  "The model did not finish its response. Try again.": "模型未能完成回答。请重试。",
+  "The transcript exceeds the model’s context limit.": "转写文本超出了模型的上下文长度限制。",
+  "The transcript has changed. Process it again.": "转写文本已更改。请重新处理。",
+  "The model returned an empty response. Try again.": "模型返回了空白回答。请重试。"
 }

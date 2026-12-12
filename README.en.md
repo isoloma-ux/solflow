@@ -48,6 +48,14 @@ Step-by-step with screenshots (in Russian) on the
 
 After installing, open Models. Download and select GigaAM v4 for dictation, meetings and audio files in Russian and English. The app offers updates as they become available.
 
+## New in 1.3.1
+
+- **Windows.** Qwen uses AVX2, FMA and F16C and no longer requires AVX-512. Automatic recording type detection and speaker detection started from the meeting window run in separate processes.
+- **Mac and Windows.** Opening a transcript no longer starts Qwen. If a recording has no type yet, choose one manually or use automatic detection with the downloaded model.
+- Search no longer reloads the transcript. Select “Review segments” to see where the speaker needs checking.
+- Sol Flow checks for truncated model responses when summarizing long meetings. “Decisions and tasks” uses stricter criteria to identify action items.
+- **Android.** Highlighting keeps the text in place. Cancel buttons are easier to tap. For recordings without audio, TalkBack reads timestamps without offering playback.
+
 ## New in 1.3.0
 
 - When selected, GigaAM v4 handles both dictation and recordings. GigaAM v4 alone is enough to transcribe meetings and imported audio files.
