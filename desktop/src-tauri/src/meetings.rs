@@ -458,18 +458,26 @@ pub fn load_extras(app: &AppHandle, id: i64) -> Extras {
         .unwrap_or_default()
 }
 
-fn save_extras(app: &AppHandle, id: i64, extras: &Extras) {
-    let path = dir(app, id).join("extras.json");
-    if path.parent().map(|p| p.exists()).unwrap_or(false) {
-        let _ = std::fs::write(path, serde_json::to_string_pretty(extras).unwrap());
+fn read_extras(path: &Path) -> Result<Extras> {
+    match std::fs::read(path) {
+        Ok(data) => Ok(serde_json::from_slice(&data)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Extras::default()),
+        Err(e) => Err(e.into()),
     }
+}
+
+fn try_save_extras(app: &AppHandle, id: i64, extras: &Extras) -> Result<()> {
+    crate::transcript_store::atomic_write(
+        &dir(app, id).join("extras.json"), &serde_json::to_vec_pretty(extras)?,
+    )?;
     crate::mcp::invalidate(app);
+    Ok(())
 }
 
 pub fn clear_extra(app: &AppHandle, id: i64, kind: &str) {
     let mut extras = load_extras(app, id);
     if extras.items.remove(kind).is_some() {
-        save_extras(app, id, &extras);
+        if let Err(e) = try_save_extras(app, id, &extras) { log::warn!("разбор не удалён: {e}"); }
     }
 }
 
@@ -479,11 +487,7 @@ fn write_kind(path: &Path, kind: &str, automatic: bool) -> Result<()> {
     if !matches!(kind, "meeting" | "talk" | "interview" | "other") {
         return Err(anyhow!("неизвестный тип записи"));
     }
-    let mut extras: Extras = match std::fs::read(path) {
-        Ok(data) => serde_json::from_slice(&data)?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Extras::default(),
-        Err(e) => return Err(e.into()),
-    };
+    let mut extras = read_extras(path)?;
     if automatic && !extras.kind.is_empty() { return Ok(()); }
     extras.kind = kind.to_owned();
     crate::transcript_store::atomic_write(path, &serde_json::to_vec_pretty(&extras)?)?;
@@ -602,6 +606,7 @@ pub fn timed_text(meta: &Meta, segments: &[Segment]) -> String {
     let name = |spk: u32| {
         meta.names
             .get(&spk.to_string())
+            .filter(|name| !name.trim().is_empty())
             .cloned()
             .unwrap_or_else(|| format!("Говорящий {}", spk + 1))
     };
@@ -1674,6 +1679,8 @@ fn derive_job(app: &AppHandle, id: i64, kind: &'static str, flag: Arc<AtomicBool
     }
     // Композициям (письмо, пост) время реплик ни к чему, выпискам — опора
     // для ссылок.
+    let extras_path = dir(app, id).join("extras.json");
+    let original = read_extras(&extras_path)?.items.remove(kind);
     let timed = crate::summary::breakdown(kind).map(|b| b.timed).unwrap_or(true);
     let text = if timed {
         timed_text(&meta, &segments)
@@ -1714,9 +1721,16 @@ fn derive_job(app: &AppHandle, id: i64, kind: &'static str, flag: Arc<AtomicBool
         let _ = app.emit("solflow-extras", id);
         return Ok(());
     }
-    let mut extras = load_extras(app, id);
+    anyhow::ensure!(!result.trim().is_empty(), "Модель вернула пустой ответ. Попробуйте ещё раз.");
+    let mut extras = read_extras(&extras_path)?;
+    let current = load_meta(app, id).ok_or_else(|| anyhow!("встреча пропала"))?;
+    if extras.items.get(kind) != original.as_ref() || load_transcript(app, id) != segments
+        || (timed && current.names != meta.names) {
+        return Err(anyhow!("Расшифровка изменилась. Повторите обработку."));
+    }
+    if flag.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
     extras.items.insert(kind.to_string(), result);
-    save_extras(app, id, &extras);
+    try_save_extras(app, id, &extras)?;
     use tauri::Emitter;
     let _ = app.emit("solflow-extras", id);
     Ok(())
@@ -1864,17 +1878,17 @@ fn summarize_job(app: &AppHandle, id: i64, flag: Arc<AtomicBool>) -> Result<()> 
     if segments.is_empty() {
         return Err(anyhow!("расшифровки ещё нет"));
     }
-    let text: String = segments
-        .iter()
-        .map(|s| s.text.as_str())
-        .collect::<Vec<_>>()
-        .join(" ");
-
     // Don't immediately re-enter the native DLL in the main process if
     // classification failed in a worker. A manual type skips this step.
     classify_if_needed(app, id, &segments, flag.clone())?;
     if flag.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
-    let kind = load_extras(app, id).kind;
+    let kind = read_extras(&dir(app, id).join("extras.json"))?.kind;
+    let original = load_meta(app, id).ok_or_else(|| anyhow!("встреча пропала"))?;
+    let text = if kind == "meeting" || kind.is_empty() {
+        timed_text(&original, &segments)
+    } else {
+        segments.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join("\n")
+    };
 
     // Кто считает — в лог и в окно: пользователь с видеокартой должен
     // видеть, что она в деле (и мы — если вдруг нет).
@@ -1894,13 +1908,18 @@ fn summarize_job(app: &AppHandle, id: i64, flag: Arc<AtomicBool>) -> Result<()> 
             state.progress.lock().unwrap().insert(id, pct);
             notify(&progress_app);
         },
-        flag,
+        flag.clone(),
     )?;
-
+    anyhow::ensure!(!summary.trim().is_empty(), "Модель вернула пустой ответ. Попробуйте ещё раз.");
     let mut meta = load_meta(app, id).ok_or_else(|| anyhow!("встреча пропала"))?;
+    if meta.summary != original.summary || meta.names != original.names
+        || read_extras(&dir(app, id).join("extras.json"))?.kind != kind
+        || load_transcript(app, id) != segments {
+        return Err(anyhow!("Расшифровка изменилась. Повторите обработку."));
+    }
+    if flag.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
     meta.summary = summary;
-    save_meta(app, id, &meta);
-    Ok(())
+    try_save_meta(app, id, &meta)
 }
 
 /// Саммери и название для встречи, приехавшей по синхронизации готовой,

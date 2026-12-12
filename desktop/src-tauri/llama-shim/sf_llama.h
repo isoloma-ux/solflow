@@ -35,6 +35,10 @@ SF_API int sf_llm_devices(char * out, int cap);
 /* Сколько токенов займет текст — чтобы решить, влезает ли в контекст. */
 SF_API int sf_llm_count_tokens(void * handle, const char * text);
 
+/* Discard all streamed pieces on a nonzero return. */
+#define SF_LLM_OUTPUT_LIMIT (-7)
+#define SF_LLM_INCOMPLETE   (-8)
+
 /*
  * Одна генерация: system + user → текст ответа кусками в on_piece.
  * Блок размышлений (<think>…</think>) в on_piece не попадает.

@@ -89,6 +89,11 @@ static sf_llm * load_once(const char * model_path, int n_ctx, int n_threads, int
     }
 
     sf_llm * h = calloc(1, sizeof(sf_llm));
+    if (!h) {
+        llama_free(ctx);
+        llama_model_free(model);
+        return NULL;
+    }
     h->model = model;
     h->ctx = ctx;
     h->vocab = llama_model_get_vocab(model);
@@ -135,12 +140,19 @@ static char * format_chat(sf_llm * h, const char * system, const char * user) {
     };
     int size = (int) (strlen(system) + strlen(user)) + 1024;
     char * buf = malloc(size);
+    if (!buf) return NULL;
     int need = llama_chat_apply_template(tmpl, msgs, 2, true, buf, size);
-    if (need > size) {
-        buf = realloc(buf, need + 1);
-        need = llama_chat_apply_template(tmpl, msgs, 2, true, buf, need + 1);
+    if (need >= size) {
+        size = need + 1;
+        char * expanded = realloc(buf, size);
+        if (!expanded) {
+            free(buf);
+            return NULL;
+        }
+        buf = expanded;
+        need = llama_chat_apply_template(tmpl, msgs, 2, true, buf, size);
     }
-    if (need < 0) {
+    if (need < 0 || need >= size) {
         free(buf);
         return NULL;
     }
@@ -160,7 +172,7 @@ int sf_llm_generate(
     bool (*should_stop)(void * userdata),
     void * userdata) {
     sf_llm * h = handle;
-    if (!h || !system_prompt || !user_prompt || !on_piece) return -1;
+    if (!h || !system_prompt || !user_prompt || !on_piece || max_tokens <= 0) return -1;
 
     char * prompt = format_chat(h, system_prompt, user_prompt);
     if (!prompt) return -2;
@@ -170,6 +182,7 @@ int sf_llm_generate(
 
     int cap = (int) strlen(prompt) + 16;
     llama_token * tokens = malloc(cap * sizeof(llama_token));
+    if (!tokens) { free(prompt); return -3; }
     int n_tok = llama_tokenize(h->vocab, prompt, (int) strlen(prompt), tokens, cap, true, true);
     free(prompt);
     if (n_tok <= 0) {
@@ -191,7 +204,8 @@ int sf_llm_generate(
     llama_sampler_chain_add(chain, llama_sampler_init_temp(temperature));
     llama_sampler_chain_add(chain, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
-    int rc = 0;
+    /* A response is complete only after an end-of-generation token. */
+    int rc = SF_LLM_OUTPUT_LIMIT;
 
     /* Промпт — кусками, с прогрессом. */
     int done = 0;
@@ -226,10 +240,19 @@ int sf_llm_generate(
         }
         if (on_progress && i % 8 == 0) on_progress(100 + i, userdata);
         llama_token next = llama_sampler_sample(chain, h->ctx, -1);
-        if (llama_vocab_is_eog(h->vocab, next)) break;
+        if (llama_vocab_is_eog(h->vocab, next)) {
+            if (in_think) {
+                rc = SF_LLM_INCOMPLETE;
+            } else {
+                if (held > 0) on_piece(hold, held, userdata);
+                rc = 0;
+            }
+            break;
+        }
 
         char piece[256];
         int len = llama_token_to_piece(h->vocab, next, piece, sizeof(piece), 0, true);
+        if (len < 0) { rc = SF_LLM_INCOMPLETE; goto out; }
         if (len > 0) {
             if (!think_checked) {
                 /* Начало ответа: копим немного и смотрим, не <think> ли это. */
@@ -243,6 +266,7 @@ int sf_llm_generate(
                         in_think = true;
                     } else {
                         on_piece(hold, held, userdata);
+                        if (copy < len) on_piece(piece + copy, len - copy, userdata);
                     }
                     held = 0;
                 }
@@ -251,6 +275,7 @@ int sf_llm_generate(
                  * тега, разрезанного границей токена. */
                 int total = held + len;
                 char * merged = malloc(total + 1);
+                if (!merged) { rc = SF_LLM_INCOMPLETE; goto out; }
                 memcpy(merged, hold, held);
                 memcpy(merged + held, piece, len);
                 merged[total] = 0;
