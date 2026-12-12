@@ -2240,9 +2240,11 @@ function renderSpeakerFilter(m) {
   const select = el("meetSpeakerFilter"), value = select.value;
   select.replaceChildren(new Option(t("Все фрагменты"), ""), new Option(t("Требуют проверки"), "review"));
   for (let i = 0; i < m.speakers; i++) select.add(new Option(speakerName(m, i), String(i)));
-  select.value = [...select.options].some(o => o.value === value) ? value : "";
-  select.hidden = !m.speakers;
   const count = detailSegments.filter(s => s.spk == null && (s.spk_review || m.speakers > 0 || s.voices?.length > 1)).length;
+  // После последней правки не оставляем расшифровку под пустым фильтром.
+  const available = value === "review" ? count > 0 : [...select.options].some(o => o.value === value);
+  select.value = available ? value : "";
+  select.hidden = !m.speakers;
   el("meetReviewHint").hidden = !count;
   el("meetReviewHint").textContent = t("Проверить фрагменты ({0})", count);
   el("meetReviewHint").setAttribute("aria-pressed", String(select.value === "review"));
@@ -2332,11 +2334,9 @@ function renderSummary(m) {
     if (line.startsWith("##")) {
       p.className = "summary-head";
       p.textContent = line.replace(/^#+\s*/, "");
-    } else if (/^[-•]/.test(line)) {
-      p.className = "summary-item";
-      p.textContent = line.replace(/^[-•]\s*/, "");
     } else {
-      p.textContent = line;
+      if (/^[-•]/.test(line)) p.className = "summary-item";
+      p.appendChild(answerLine(line.replace(/^[-•]\s*/, ""), m.seconds));
     }
     target.appendChild(p);
   }
@@ -2669,7 +2669,7 @@ listen("solflow-extras", (e) => {
 });
 
 listen("solflow-extras-error", (e) => {
-  el("meetDetailStatus").textContent = t("Разбор: {0}", e.payload);
+  el("meetDetailStatus").textContent = t("Разбор: {0}", t(e.payload));
   el("meetDetailStatus").hidden = false;
 });
 
@@ -2678,7 +2678,7 @@ listen("solflow-extras-error", (e) => {
 /** Время «[мм:сс]» или «[ч:мм:сс]» из ответа модели → секунды. */
 function clockToSeconds(text) {
   const parts = text.split(":").map(Number);
-  if (parts.some(Number.isNaN)) return null;
+  if (parts.some((v, i) => !Number.isFinite(v) || (i > 0 && v >= 60))) return null;
   return parts.reduce((acc, v) => acc * 60 + v, 0);
 }
 
@@ -2702,14 +2702,14 @@ function jumpToClock(seconds) {
 }
 
 /** Строка ответа: текст с кликабельными метками времени. */
-function answerLine(text) {
+function answerLine(text, duration) {
   const frag = document.createDocumentFragment();
   const re = /\[(\d{1,2}(?::\d{2}){1,2})\]/g;
   let last = 0;
   for (const match of text.matchAll(re)) {
     if (match.index > last) frag.appendChild(document.createTextNode(text.slice(last, match.index)));
     const seconds = clockToSeconds(match[1]);
-    if (seconds === null) {
+    if (seconds === null || (duration > 0 && seconds > duration)) {
       frag.appendChild(document.createTextNode(match[0]));
     } else {
       const button = document.createElement("button");
@@ -2854,7 +2854,7 @@ listen("solflow-summary-device", (e) => {
 });
 
 listen("solflow-summary-error", (e) => {
-  el("meetDetailStatus").textContent = t("Саммери: {0}", e.payload);
+  el("meetDetailStatus").textContent = t("Саммери: {0}", t(e.payload));
   el("meetDetailStatus").hidden = false;
 });
 
@@ -3015,6 +3015,7 @@ async function renderDetail() {
   // Встреча приехала по синхронизации без звука: расшифровать заново,
   // разделить голоса и выгрузить .wav нечем — кнопок не показываем.
   el("meetAgain").hidden = !m.audio;
+  el("meetAgain").disabled = !!m.phase;
   el("meetSpeakers").hidden = !m.audio;
   el("meetSpeakers").disabled = !!m.phase;
   if (el("meetSpeakers").disabled) closeSpeakerMenu();

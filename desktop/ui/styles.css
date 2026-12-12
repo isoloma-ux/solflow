@@ -116,7 +116,18 @@ body {
   padding: 0 10px 16px;
 }
 
-.nav { display: flex; flex-direction: column; gap: 2px; }
+/* Длинный список проектов прокручивается независимо от встречи и выбора модели. */
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: -4px;
+  padding: 4px;
+}
+.nav > * { flex: none; }
 
 .nav-item {
   font-family: inherit;
@@ -830,7 +841,7 @@ body.dropping .drop-target {
   height: 8px;
   border-radius: 50%;
 }
-.speaker-row .search { flex: 1; margin-top: 0; }
+.speaker-row .search { flex: 1; min-width: 0; margin-top: 0; }
 .speaker-share { color: var(--fog); font-size: 12px; white-space: nowrap; }
 
 .meet-select.wide { min-width: 220px; max-width: 280px; }
@@ -1294,11 +1305,13 @@ textarea {
 }
 
 .content::-webkit-scrollbar,
+.nav::-webkit-scrollbar,
 .lang-list::-webkit-scrollbar,
 .bug-preview::-webkit-scrollbar {
   width: 10px;
 }
 .content::-webkit-scrollbar-thumb,
+.nav::-webkit-scrollbar-thumb,
 .lang-list::-webkit-scrollbar-thumb,
 .bug-preview::-webkit-scrollbar-thumb {
   background: var(--hairline);
@@ -1307,6 +1320,7 @@ textarea {
   border-radius: 100px;
 }
 .content::-webkit-scrollbar-thumb:hover,
+.nav::-webkit-scrollbar-thumb:hover,
 .lang-list::-webkit-scrollbar-thumb:hover,
 .bug-preview::-webkit-scrollbar-thumb:hover {
   background: var(--fog);
@@ -1576,7 +1590,7 @@ textarea {
 .extra-tools { display: inline-flex; gap: 4px; }
 .meet-extra .qa-a p:first-child { margin-top: 0; }
 .ask-row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
-.ask-row .search { flex: 1; }
+.ask-row .search { flex: 1; min-width: 0; margin-top: 0; }
 .segment.jumped { background: var(--graphite-2); border-radius: 8px; }
 
 /* Строка идущей работы в детали встречи. */
@@ -1700,7 +1714,7 @@ textarea {
 #meetDetail .speakers-panel { margin-block: 16px; padding: 12px 16px; }
 #meetDetail .speakers-panel summary { cursor: pointer; font-size: 13px; color: var(--fog); }
 #meetDetail .segment { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: start; gap: 12px; padding: 12px 8px; border: 0; border-radius: 6px; margin: 0; background: transparent; }
-#meetDetail .segment.playing { background: color-mix(in srgb, var(--accent) 10%, var(--canvas)); box-shadow: inset 3px 0 var(--accent); }
+#meetDetail .segment.playing { background: color-mix(in srgb, var(--accent) 7%, var(--canvas)); box-shadow: inset 3px 0 var(--accent); }
 #meetDetail .segment.needs-review { border-left: 2px dashed var(--fog); }
 #meetDetail .segment-clock { padding: 6px 0; border: 0; background: none; color: var(--fog); cursor: pointer; font: inherit; font-size: 12px; }
 #meetDetail .segment-clock:hover { color: var(--accent); }
@@ -1800,6 +1814,8 @@ textarea {
 #meetWorkPercent { grid-column: 2; grid-row: 1; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--ink); }
 #meetWorkBar { grid-row: 2; grid-column: 1 / 3; height: 4px; }
 #meetWorkCancel { grid-column: 3; grid-row: 1 / 3; }
+#meetDetail :is(.danger-text, .danger-pill) { color: color-mix(in srgb, var(--danger) 75%, var(--ink)); }
+#meetDetail :is(.danger-text, .danger-pill):hover { background: color-mix(in srgb, var(--danger) 12%, var(--canvas)); }
 #meetDetailStatus { margin-bottom: 10px; overflow-wrap: anywhere; }
 #meetDetail #speakersMenu { width: 274px; max-height: min(430px, 65vh); overflow-y: auto; }
 #meetDetail .lang-panel.menu { max-height: 65vh; overflow-y: auto; }

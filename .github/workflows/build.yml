@@ -87,6 +87,7 @@ jobs:
           node scripts/check-ui-locales.cjs
           node scripts/check-meeting-feedback.cjs
           node scripts/check-recording-kind.cjs
+          node scripts/check-summary-ui.cjs
 
   windows:
     if: github.event_name != 'workflow_dispatch' || (!inputs.windows_replay_run_id && !inputs.windows_replay_artifact && !inputs.windows_replay_sha256)

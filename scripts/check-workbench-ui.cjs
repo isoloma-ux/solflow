@@ -4,18 +4,19 @@ const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
+const { version } = require('../desktop/src-tauri/tauri.conf.json');
 (async () => {
   const output = process.argv[2]; fs.mkdirSync(output, { recursive: true });
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_BINARY });
   try {
-    for (const [language, theme, width] of [['ru', 'dark', 1440], ['en', 'light', 920], ['ru', 'light', 700]]) {
-      const context = await browser.newContext({ viewport: { width, height: 920 } });
+    for (const [language, theme, width, height] of [
+      ['ru', 'dark', 1440, 920], ['en', 'light', 920, 720], ['ru', 'light', 700, 520],
+    ]) {
+      const context = await browser.newContext({ viewport: { width, height } });
       const page = await context.newPage(); const errors = [];
       page.on('pageerror', e => errors.push(e.message));
       await page.route(/^https?:/, route => route.abort());
-      await page.addInitScript(({ language, theme }) => {
-        localStorage.setItem('introSeen', '1');
-        localStorage.setItem('whatsnewSeen', '0.9.9-3');
+      await page.addInitScript(({ language, theme, version }) => {
         localStorage.setItem('solflow-lang', language);
         const listeners = {}; window.testCalls = [];
         window.emitTestEvent = (event, payload) => listeners[event]?.({payload});
@@ -37,7 +38,8 @@ const assert = require('node:assert/strict');
         };
         const meeting = { id: 123, title: 'Обсуждение новой версии', at: 1788367931560, seconds: 16,
           state: 'done', imported: true, speakers: 2, names: { '0': 'Иван', '1': 'Анна' }, audio: true,
-          phase: null, summary: '## Договорились\n- Проверить диаризацию на двух устройствах.', project: null };
+          phase: null, summary: '## Договорились\n- Проверить диаризацию на двух устройствах. [0:08]', project: null };
+        window.setTestPhase = (phase, progress = null) => Object.assign(meeting, { phase, progress });
         let segments = [
           { s: 0, e: 4, text: 'Давайте проверим запись. Согласна, начинаем.', voices: [0, 1] },
           { s: 4, e: 8, text: 'Мне важно быстро находить спорные места и слушать их.', spk: 0 },
@@ -60,10 +62,14 @@ const assert = require('node:assert/strict');
               case 'get_settings': return settings;
               case 'downloader_ready': return true;
               case 'meeting_import_url': return null;
-              case 'app_version': return '0.9.9';
-              case 'check_update': return { current: '0.9.9', latest: '0.9.9' };
-              case 'os_name': return 'macOS'; case 'machine_chip': return 'Apple Silicon';
-              case 'meetings_list': return [meeting];
+              case 'app_version': return version;
+              case 'check_startup_notice': return { kind: 'hidden' };
+              case 'check_update': return { current: version, latest: version };
+              case 'os_name': return navigator.userAgent.includes('Mac') ? 'macOS' : 'Windows';
+              case 'machine_chip': return navigator.userAgent.includes('Mac') ? 'Apple Silicon' : 'Intel';
+              case 'projects_list': return Array.from({length: innerWidth === 700 ? 20 : 2},
+                (_, i) => ({ id: 'p' + i, name: 'Проект ' + (i + 1) }));
+              case 'meetings_list': return [structuredClone(meeting)];
               case 'meeting_segments': return structuredClone(segments);
               case 'meeting_audio_path': return '/synthetic/audio.wav';
               case 'meeting_assign_speaker': {
@@ -76,9 +82,9 @@ const assert = require('node:assert/strict');
                 if(JSON.stringify(args.expected)!==JSON.stringify(map)) throw Error('stale map');
                 map={...args.map,revised:map.revised+1};return;
               case 'meeting_map_export': return '/synthetic/map.'+args.format;
-              case 'meeting_extras': return { kind: 'meeting', items: {} };
-              case 'summary_state': return [true, 2440]; case 'diarize_status': return [true, 27];
-              case 'list_models': case 'list_languages': case 'projects_list': case 'history_list':
+              case 'meeting_extras': return { kind: null, items: {} };
+              case 'summary_state': return [true, 2440]; case 'diarize_status': return [false, 27, true];
+              case 'trash_list': case 'list_models': case 'list_languages': case 'history_list':
               case 'list_input_devices': case 'meeting_translations': case 'meeting_breakdowns': case 'meeting_qa': case 'translate_languages': return [];
               case 'sync_status': return { connected: false, running: false, configured_yandex: false, configured_google: false };
               case 'meetings_audio_usage': return 0;
@@ -87,14 +93,62 @@ const assert = require('node:assert/strict');
             }
           } },
         };
-      }, { language, theme });
+      }, { language, theme, version });
       await page.goto(pathToFileURL(path.resolve(__dirname, '../desktop/ui/index.html')).href);
       await page.locator('[data-page="meetings"]').click();
-      // The production entry point also exercises rendering of the library row.
-      await page.evaluate(() => openMeeting(123));
+      await page.locator('#meetingList .meeting .model-name').first().click();
       await page.locator('#meetSegments .segment').first().waitFor();
       assert.equal(await page.locator('#meetSegments .segment').count(), 4);
       assert.equal(await page.locator('.needs-review').count(), 1);
+      assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+      const content = page.locator('#content');
+      const checkLayout = async () => {
+        const columns = await content.evaluate(e => e.clientWidth >= 1000);
+        assert.equal(await page.locator('.workbench-tabs').isVisible(), !columns);
+        assert.equal(await page.locator('#meetSummaryText').isVisible(), columns);
+        assert(await content.evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'horizontal overflow');
+        return columns;
+      };
+      const columns = await checkLayout();
+      if (width === 700) {
+        assert(await page.locator('#sidebar .nav').evaluate(e => e.scrollHeight > e.clientHeight));
+        assert(await page.locator('#footVersion').evaluate(e => e.getBoundingClientRect().bottom <= innerHeight));
+      }
+      // The minimum and default windows have tabs, a wide window has both panes.
+      assert.equal(columns, width === 1440);
+      await page.locator('#sidebarResize').press('End');
+      assert.equal(await checkLayout(), false);
+      await page.locator('#sidebarResize').press('Home');
+      assert.equal(await checkLayout(), columns);
+
+      // Unknown type + an installed summary model must not trigger classification on open.
+      await page.waitForSelector('#meetKindSelect:enabled option[value="auto"]', {state:'attached'});
+      assert.equal(await page.locator('#meetKindSelect').inputValue(), '');
+      assert(!await page.evaluate(() => testCalls.some(([c]) => c === 'meeting_kind_detect')));
+      await page.locator('#meetSpeakers').click();
+      await page.locator('#speakersAutoModel').waitFor();
+      assert(await page.locator('#speakersMenu').evaluate(e => {
+        const rect = e.getBoundingClientRect();
+        return rect.left >= document.getElementById('content').getBoundingClientRect().left &&
+          rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+      }));
+      await page.keyboard.press('Escape');
+      assert(!await page.locator('#speakersMenu').isVisible());
+
+      // A backend job may already be running. Never show a fake percentage or a second start.
+      await page.evaluate(() => { setTestPhase('classifying'); return refreshMeetings(); });
+      await page.locator('#meetWorkRow').waitFor();
+      const label = await page.locator('#meetWorkLabel').textContent();
+      assert(label && !(await page.locator('#meetInfo').textContent()).includes(label));
+      assert.equal(await page.locator('#meetWorkBar').getAttribute('aria-valuenow'), null);
+      for (const id of ['meetKindSelect', 'meetSpeakers', 'meetSummary', 'meetAgain']) {
+        assert(await page.locator('#' + id).isDisabled(), id);
+      }
+      await checkLayout();
+      await page.locator('#meetWorkCancel').click();
+      assert(await page.evaluate(() => testCalls.some(([c, a]) => c === 'meeting_cancel' && a.id === 123)));
+      await page.evaluate(() => { setTestPhase(null); return refreshMeetings(); });
+      await page.waitForSelector('#meetSpeakers:enabled');
       await page.waitForFunction(() => document.getElementById('meetAudio').readyState >= 1);
       await page.locator('.segment-clock').nth(1).click();
       await page.waitForFunction(() => !document.getElementById('meetAudio').paused);
@@ -104,21 +158,30 @@ const assert = require('node:assert/strict');
       await page.locator('#meetRewind').click();
       assert((await page.locator('#meetAudio').evaluate(e => e.currentTime)) < 1);
       await page.locator('#meetAudio').evaluate(e => e.pause());
-      await page.locator('#meetSpeakerFilter').selectOption('review');
+      await page.locator('#meetReviewHint').click();
+      assert.equal(await page.locator('#meetReviewHint').getAttribute('aria-pressed'), 'true');
       await page.waitForFunction(() => document.querySelectorAll('#meetSegments .segment').length === 2);
       await page.locator('.segment-voice').first().selectOption('1');
       await page.waitForFunction(() => document.querySelectorAll('#meetSegments .segment').length === 1);
       const call = await page.evaluate(() => testCalls.find(([c]) => c === 'meeting_assign_speaker'));
       assert.equal(call[1].speaker, 1); assert.equal(call[1].index, 0);
       assert.equal(call[1].expected.text, 'Давайте проверим запись. Согласна, начинаем.');
-      await page.locator('#meetSpeakerFilter').selectOption('');
+      // Completing the last correction should reveal all rows again.
+      await page.locator('.segment-voice').first().selectOption('0');
       await page.waitForFunction(() => document.querySelectorAll('#meetSegments .segment').length === 4);
-      if (width < 1320) {
+      assert.equal(await page.locator('#meetSpeakerFilter').inputValue(), '');
+      assert(!await page.locator('#meetReviewHint').isVisible());
+      if (!columns) {
         await page.locator('#meetAnalysisTab').click();
         assert(await page.locator('#meetSummaryText').isVisible());
         assert(!(await page.locator('#meetTranscript').isVisible()));
-        await page.locator('#meetTextTab').click();
-      } else assert(await page.locator('#meetSummaryText').isVisible());
+        await page.locator('#meetAnalysisTab').press('Home');
+        assert(await page.locator('#meetTranscript').isVisible());
+        await page.locator('#meetTextTab').press('End');
+      }
+      await page.locator('#meetSummaryText .qa-time').click();
+      assert(await page.locator('#meetTranscript').isVisible());
+      assert.equal(await page.locator('#meetSegments .segment.jumped').getAttribute('data-index'), '2');
       assert(await page.locator('#speakersPanel').isVisible());
       await page.locator('#speakersPanel summary').click();
       assert(await page.locator('#speakerName0').isVisible());
@@ -166,7 +229,7 @@ const assert = require('node:assert/strict');
         return {scripts:dom.querySelectorAll('script,image,parsererror').length,text:dom.querySelector('title').textContent};
       });
       assert.equal(safety.scripts,0);assert.equal(safety.text,'<script>alert(1)</script>');
-      if(width<1320)await page.locator('#meetTextTab').click();
+      if (!columns) await page.locator('#meetTextTab').click();
       await page.locator('.segment-clock').first().click();
       await page.locator('#meetBack').click();
       assert(await page.locator('#meetAudio').evaluate(e => e.paused && !e.getAttribute('src')));
