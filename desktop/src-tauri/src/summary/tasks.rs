@@ -93,11 +93,15 @@ fn promise(text: &str) -> bool {
 }
 
 fn withdrawn(text: &str) -> bool {
+    if has(text, &["не отмен", "не снимаем задачу"]) {
+        return false;
+    }
     has(
         text,
         &[
             "отменя",
             "отменил",
+            "решили отменить",
             "отменен",
             "снимаем задачу",
             "не нужен",
@@ -262,6 +266,7 @@ fn accepted_request<'a>(
 struct Evidence {
     tasks: Vec<String>,
     decisions: Vec<String>,
+    superseded: Vec<String>,
 }
 
 /// Prefer the original sentence to a model paraphrase. Even a real timecode
@@ -342,7 +347,11 @@ fn verified(transcript: &[Turn<'_>], candidates: &[String]) -> Evidence {
                                     "отменяем" | "отменили"
                                 )))
             });
-            if cancelled || !seen.insert((turn.speaker, subject)) {
+            if cancelled {
+                output.superseded.push(subject);
+                continue;
+            }
+            if !seen.insert((turn.speaker, subject)) {
                 continue;
             }
             if decision {
@@ -460,37 +469,162 @@ pub(super) fn assemble_checked(pieces: &[String], text: &str) -> String {
     assemble_tasks(&rest)
 }
 
+// A merge may copy an early assignment to Decisions even after correctly
+// reporting its cancellation. Only suppress a parallel claim on strong
+// evidence. Never substitute a guessed name or rewrite the other sentences.
+fn same_topic(a: &str, b: &str) -> bool {
+    let topics = |s: &str| {
+        stems(s)
+            .map(|key| key.chars().take(4).collect::<String>())
+            .collect::<HashSet<_>>()
+    };
+    topics(a).intersection(&topics(b)).take(2).count() == 2
+}
+
+fn contradictory(
+    sentence: &str,
+    in_decisions: bool,
+    source: &[Turn<'_>],
+    evidence: &Evidence,
+) -> bool {
+    let claim = folded(sentence.trim_start_matches(['-', '•', '*', ' ']));
+    let assignment = has(
+        &claim,
+        &[
+            "поруч",
+            "обязал",
+            "должен ",
+            "должна ",
+            "обещал",
+            "ответственным",
+            "ответственной",
+        ],
+    );
+    if !assignment && !in_decisions {
+        return false;
+    }
+    if in_decisions && !withdrawn(&claim) {
+        if evidence
+            .superseded
+            .iter()
+            .any(|old| same_topic(old, &claim))
+            && !evidence
+                .tasks
+                .iter()
+                .any(|new| same_topic(&folded(new), &claim))
+        {
+            return true;
+        }
+        // A verbatim first-person promise is already shown under Tasks.
+        if promise(&claim)
+            && evidence.tasks.iter().any(|task| {
+                folded(task).split_once(": ").map_or_else(
+                    || folded(task).starts_with(&claim),
+                    |(_, body)| body.starts_with(&claim),
+                )
+            })
+        {
+            return true;
+        }
+    }
+    if !assignment {
+        return false;
+    }
+    let owners: HashSet<_> = evidence
+        .tasks
+        .iter()
+        .filter_map(|task| {
+            let (owner, action) = task.split_once(": ")?;
+            same_topic(&folded(action), &claim).then_some(owner)
+        })
+        .collect();
+    if owners.len() != 1 {
+        return false;
+    }
+    let mentioned: HashSet<_> = source
+        .iter()
+        .map(|t| t.speaker)
+        .filter(|s| {
+            !s.is_empty()
+                && !s.starts_with('[')
+                && sentence
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|name| name == *s)
+        })
+        .collect();
+    mentioned.len() == 1 && owners.is_disjoint(&mentioned)
+}
+
+fn review_prose(summary: &str, source: &[Turn<'_>], evidence: &Evidence) -> String {
+    if evidence.tasks.is_empty() && evidence.superseded.is_empty() {
+        return summary.to_owned();
+    }
+    let mut in_decisions = false;
+    summary
+        .lines()
+        .filter_map(|line| {
+            let header = line.trim_matches([' ', '#', '*', ':', '_']).to_lowercase();
+            if line.starts_with("##") || header == "решения" || header == "задачи" {
+                in_decisions = header == "решения";
+                return Some(line.to_owned());
+            }
+            let mut removed = false;
+            let keep = sentences(line)
+                .filter(|sentence| {
+                    let conflict = contradictory(sentence, in_decisions, source, evidence);
+                    removed |= conflict;
+                    !conflict
+                })
+                .collect::<Vec<_>>();
+            if !removed {
+                Some(line.to_owned())
+            } else if keep.is_empty() {
+                None
+            } else {
+                Some(keep.join(" "))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub(super) fn review_summary(summary: &str, text: &str) -> String {
     let source = turns(text);
     if source.is_empty() {
         return summary.to_owned();
     }
-    let lines: Vec<_> = summary.lines().collect();
-    let header = lines.iter().position(|line| {
+    let is_tasks = |line: &&str| {
         matches!(
             line.trim_matches([' ', '#', '*', ':', '_'])
                 .to_lowercase()
                 .as_str(),
             "задачи" | "поручения" | "задачи и поручения"
         )
-    });
+    };
+    let candidates: Vec<_> = summary
+        .lines()
+        .skip_while(|line| !is_tasks(line))
+        .skip(1)
+        .take_while(|line| !line.trim_start().starts_with("## "))
+        .map(citation)
+        .collect();
+    let evidence = verified(&source, &candidates);
+    let filtered = review_prose(summary, &source, &evidence);
+    let Evidence {
+        tasks, decisions, ..
+    } = evidence;
+    let lines: Vec<_> = filtered.lines().collect();
+    let header = lines.iter().position(|line| is_tasks(&line));
     let start = header.unwrap_or(lines.len());
     let after = (start + 1).min(lines.len());
     let end = lines[after..]
         .iter()
         .position(|line| line.trim_start().starts_with("## "))
         .map_or(lines.len(), |i| i + after);
-    let Evidence { tasks, decisions } = verified(
-        &source,
-        &lines[after..end]
-            .iter()
-            .map(|s| citation(s))
-            .collect::<Vec<_>>(),
-    );
     let mut out = lines[..start].join("\n").trim_end().to_owned();
     // Only fill an explicitly empty decisions section. Preserve model prose
     // and never promote an isolated request to a decision.
-    if !decisions.is_empty() {
+    if !decisions.is_empty() || filtered != summary {
         if let Some(i) = lines[..start].iter().rposition(|line| {
             line.trim_matches([' ', '#', '*', ':', '_']).to_lowercase() == "решения"
         }) {
@@ -503,6 +637,9 @@ pub(super) fn review_summary(summary: &str, text: &str) -> String {
                 )
             }) {
                 out = lines[..=i].join("\n").trim_end().to_owned();
+                if decisions.is_empty() {
+                    out.push_str("\n- Явных решений не зафиксировано");
+                }
                 for decision in decisions {
                     out.push_str(&format!("\n- {decision}"));
                 }
@@ -653,5 +790,22 @@ mod tests {
             bullets(combined, &[]),
             "- «Павел, проверишь отчёт?» — «Да, сделаю.» [0:10]"
         );
+    }
+
+    #[test]
+    fn removes_superseded_decisions_and_wrong_assignments_from_a_merged_summary() {
+        let text = "[0:00] Ольга: Я подготовлю график отгрузки к среде.\n[1:03:50] Ольга: График отгрузки уже не нужен, мы это отменили.\n[1:04:00] Борис: Я отправлю итоговую смету в пятницу.";
+        let model = "## Главное\nОбсуждали график отгрузки. Ольга была поручена подготовка итоговой сметы в пятницу.\n## Решения\n- Ольга подготовит график отгрузки к среде.\n- График отгрузки отменён.\n- Я отправлю итоговую смету в пятницу.\n## Задачи\n- нет";
+        let out = review_summary(model, text);
+        assert!(out.contains("Обсуждали график отгрузки."));
+        assert!(!out.contains("Ольга"), "{out}");
+        assert!(out.contains("- График отгрузки отменён."));
+        assert_eq!(out.matches("Я отправлю").count(), 1);
+        assert!(out.ends_with("Борис: Я отправлю итоговую смету в пятницу. [1:04:00]"));
+        let accurate = model.replace(
+            "Ольга была поручена подготовка",
+            "Борис должен заняться подготовкой",
+        );
+        assert!(review_summary(&accurate, text).contains("Борис должен"));
     }
 }
