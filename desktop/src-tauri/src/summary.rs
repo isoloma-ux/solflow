@@ -236,9 +236,23 @@ pub fn model_ready(app: &AppHandle) -> bool {
     model_path(app).exists()
 }
 
+// Only the packaged Windows x64 GGML CPU backend targets /arch:AVX2.
+// Even a device query initializes it. Do not enter the DLL on older CPUs.
+fn cpu_supported() -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        std::is_x86_feature_detected!("avx2")
+            && std::is_x86_feature_detected!("fma")
+            && std::is_x86_feature_detected!("f16c")
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    { true }
+}
+
 /// Какие вычислители видит llama — «NVIDIA ... (Vulkan), CPU». Пустая
 /// строка, если библиотека не смогла ответить.
 pub fn devices() -> String {
+    if !cpu_supported() { return String::new(); }
     let mut buf = vec![0u8; 512];
     let n = unsafe { sf_llm_devices(buf.as_mut_ptr() as *mut c_char, buf.len() as c_int) };
     if n <= 0 {
@@ -368,6 +382,9 @@ fn load(app: &AppHandle, n_ctx: c_int) -> Result<Llm> {
 }
 
 fn load_path(model: &std::path::Path, n_ctx: c_int) -> Result<Llm> {
+    if !cpu_supported() {
+        return Err(anyhow!("Qwen requires AVX2, FMA and F16C on Windows x64"));
+    }
     if !model.exists() {
         return Err(anyhow!("модель саммери не скачана"));
     }
@@ -953,11 +970,19 @@ fn clock_seconds(text: &str) -> Option<u32> {
 /// Тип записи по её началу: "meeting", "talk" (вебинар, лекция,
 /// выступление), "interview" (интервью, подкаст) или "other". Как и
 /// название — маленький контекст и без размышлений.
-pub fn classify(app: &AppHandle, transcript_head: &str) -> Result<String> {
-    classify_with(&model_path(app), transcript_head)
+pub fn classify(app: &AppHandle, transcript_head: &str, cancelled: Arc<AtomicBool>) -> Result<String> {
+    #[cfg(windows)]
+    { crate::kind_worker::classify(&model_path(app), transcript_head, &cancelled) }
+    #[cfg(not(windows))]
+    { classify_local(&model_path(app), transcript_head, cancelled) }
 }
 
 pub fn classify_with(model: &std::path::Path, transcript_head: &str) -> Result<String> {
+    classify_local(model, transcript_head, Arc::new(AtomicBool::new(false)))
+}
+
+fn classify_local(model: &std::path::Path, transcript_head: &str, cancelled: Arc<AtomicBool>) -> Result<String> {
+    if cancelled.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
     let llm = load_path(model, 4096)?;
     let raw = generate(
         &llm,
@@ -971,8 +996,9 @@ pub fn classify_with(model: &std::path::Path, transcript_head: &str) -> Result<S
         24,
         (0, 100),
         |_| {},
-        Arc::new(AtomicBool::new(false)),
+        cancelled,
     )?;
+    if raw.is_empty() { return Err(anyhow!("пустой ответ при определении типа записи")); }
     let word = raw.to_lowercase();
     let kind = if word.contains("встреч") {
         "meeting"

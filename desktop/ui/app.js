@@ -2552,27 +2552,37 @@ function extraCard(kind, title, text) {
   return card;
 }
 
-// Тип записи спрашиваем у модели один раз на встречу — и только если
-// модель уже скачана: ради типа гигабайты не качаются.
-const kindAsked = new Set();
+// Просмотр записи не запускает языковую модель. У записей без типа
+// остаётся меню встречи, а «Встреча» доступна как явный выбор.
+let extrasRequest = 0;
+const pendingKinds = new Set();
+const kindFallback = () => t("Тип записи не определён. Выберите его вручную.");
 
 async function renderExtras(m) {
+  if (m.id !== detailId) return;
+  const request = ++extrasRequest;
   const done = m.state === "done";
   renderRecordingMap(m);
   el("meetDerive").hidden = !done;
   el("meetDerive").disabled = !!m.phase;
-  el("meetKindSelect").hidden = !done;
+  const select = el("meetKindSelect");
+  select.hidden = !done;
+  select.disabled = true;
   const box = el("meetExtras");
   box.textContent = "";
   if (!done) return;
   const extras = await invoke("meeting_extras", { id: m.id });
-  if (m.id !== detailId) return;
+  if (request !== extrasRequest || m.id !== detailId) return;
   const kind = extras.kind || "meeting";
-  el("meetKindSelect").value = kind;
-  if (!extras.kind && !m.phase && !kindAsked.has(m.id)) {
-    kindAsked.add(m.id);
-    invoke("meeting_kind_detect", { id: m.id });
+  select.value = extras.kind || "";
+  select.querySelector('option[value="auto"]')?.remove();
+  if (!extras.kind && !m.phase && !pendingKinds.has(m.id)) {
+    // summary_state проверяет только наличие файла модели на диске.
+    const [ready] = await invoke("summary_state").catch(() => [false]);
+    if (request !== extrasRequest || m.id !== detailId) return;
+    if (ready) select.add(new Option(t("Автоопределение"), "auto"));
   }
+  select.disabled = !!m.phase || pendingKinds.has(m.id);
 
   const items = el("deriveItems");
   items.textContent = "";
@@ -2596,11 +2606,39 @@ async function renderExtras(m) {
   }
 }
 
+function finishKindChoice(id, message) {
+  pendingKinds.delete(id);
+  if (id !== detailId) return;
+  if (message) showDetailStatus(message);
+  const m = meetRows.find(r => r.id === id);
+  if (m) return renderExtras(m);
+}
+
 el("meetKindSelect").addEventListener("change", async () => {
-  if (detailId === null) return;
-  await invoke("meeting_set_kind", { id: detailId, kind: el("meetKindSelect").value });
-  const m = meetRows.find((r) => r.id === detailId);
-  if (m) renderExtras(m);
+  const id = detailId, select = el("meetKindSelect"), kind = select.value;
+  const m = meetRows.find(r => r.id === id);
+  if (!m || m.state !== "done" || m.phase || select.disabled || !kind || pendingKinds.has(id)) return;
+  const automatic = kind === "auto";
+  select.disabled = true;
+  pendingKinds.add(id);
+  el("meetDetailStatus").hidden = true;
+  try {
+    if (automatic) {
+      select.value = "";
+      if (await invoke("meeting_kind_detect", { id })) return; // solflow-kind-result
+      await refreshMeetings();
+    } else {
+      await invoke("meeting_set_kind", { id, kind });
+    }
+  } catch (error) {
+    return finishKindChoice(id, automatic ? kindFallback() : t("Не удалось сохранить: {0}", error));
+  }
+  return finishKindChoice(id, automatic ? kindFallback() : null);
+});
+
+listen("solflow-kind-result", ({ payload }) => {
+  if (!pendingKinds.has(payload.id)) return;
+  return finishKindChoice(payload.id, payload.status === "done" ? null : kindFallback());
 });
 
 el("meetDerive").addEventListener("click", async (e) => {

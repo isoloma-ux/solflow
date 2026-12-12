@@ -357,7 +357,8 @@
 
           <div class="meet-actions">
             <select id="meetProjectSelect" aria-label="Проект" class="meet-select"></select>
-            <select id="meetKindSelect" class="meet-select" title="Тип записи: от него зависят саммери и разборы" hidden>
+            <select id="meetKindSelect" class="meet-select" aria-label="Тип записи" title="Тип записи: от него зависят саммери и разборы" hidden disabled>
+              <option value="" disabled hidden selected>Тип записи</option>
               <option value="meeting">Встреча</option>
               <option value="talk">Вебинар или лекция</option>
               <option value="interview">Интервью или подкаст</option>

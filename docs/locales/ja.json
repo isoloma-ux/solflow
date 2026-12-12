@@ -1774,5 +1774,7 @@
   "Speakers identified": "話者を識別しました",
   "Speaker detection cancelled": "話者識別をキャンセルしました",
   "Review segments ({0})": "要確認の区間（{0}）",
-  "Could not copy the text": "テキストをコピーできませんでした"
+  "Could not copy the text": "テキストをコピーできませんでした",
+  "Recording type": "録音の種類",
+  "Recording type not detected. Select it manually.": "録音の種類を判別できませんでした。手動で選択してください。"
 }

@@ -473,14 +473,31 @@ pub fn clear_extra(app: &AppHandle, id: i64, kind: &str) {
     }
 }
 
-/// Тип записи руками — из списка в шапке встречи.
-pub fn set_kind(app: &AppHandle, id: i64, kind: &str) {
-    if !["meeting", "talk", "interview", "other"].contains(&kind) {
-        return;
+/// Preserve manual choices and existing analyses, even if an old automatic
+/// classification finishes after the user edits the type.
+fn write_kind(path: &Path, kind: &str, automatic: bool) -> Result<()> {
+    if !matches!(kind, "meeting" | "talk" | "interview" | "other") {
+        return Err(anyhow!("неизвестный тип записи"));
     }
-    let mut extras = load_extras(app, id);
-    extras.kind = kind.to_string();
-    save_extras(app, id, &extras);
+    let mut extras: Extras = match std::fs::read(path) {
+        Ok(data) => serde_json::from_slice(&data)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Extras::default(),
+        Err(e) => return Err(e.into()),
+    };
+    if automatic && !extras.kind.is_empty() { return Ok(()); }
+    extras.kind = kind.to_owned();
+    crate::transcript_store::atomic_write(path, &serde_json::to_vec_pretty(&extras)?)?;
+    Ok(())
+}
+
+pub fn set_kind(app: &AppHandle, id: i64, kind: &str) -> Result<()> {
+    let state = app.state::<MeetingState>();
+    let busy = state.cancel.lock().unwrap();
+    if busy.contains_key(&id) { return Err(anyhow!("запись сейчас обрабатывается")); }
+    write_kind(&dir(app, id).join("extras.json"), kind, false)?;
+    drop(busy);
+    crate::mcp::invalidate(app);
+    Ok(())
 }
 
 /// Начало расшифровки для коротких запросов к модели — названия и типа.
@@ -496,48 +513,77 @@ fn transcript_head(segments: &[Segment]) -> String {
     head
 }
 
-/// Определить тип записи моделью, если ещё не определён. Ошибка не
-/// страшна — окно считает запись встречей, а тип можно выбрать руками.
-fn classify_if_needed(app: &AppHandle, id: i64, segments: &[Segment]) {
-    let mut extras = load_extras(app, id);
-    if !extras.kind.is_empty() {
-        return;
+/// Classification uses only the transcript prefix. Its result is optional
+/// after transcription, and never replaces an existing type.
+fn classify_if_needed(app: &AppHandle, id: i64, segments: &[Segment], flag: Arc<AtomicBool>) -> Result<()> {
+    if !load_extras(app, id).kind.is_empty() { return Ok(()); }
+    if segments.is_empty() { return Err(anyhow!("расшифровки нет")); }
+    if flag.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
+    let kind = crate::summary::classify(app, &transcript_head(segments), flag.clone())?;
+    if flag.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
+    write_kind(&dir(app, id).join("extras.json"), &kind, true)?;
+    crate::mcp::invalidate(app);
+    Ok(())
+}
+
+impl MeetingState {
+    /// Reserve phase + cancellation together. A delayed request from a
+    /// previous render must never overwrite another operation's phase.
+    fn reserve_analysis(&self, id: i64, name: &'static str) -> Option<Arc<AtomicBool>> {
+        let mut cancel = self.cancel.lock().unwrap();
+        let mut phase = self.phase.lock().unwrap();
+        if cancel.contains_key(&id) || phase.contains_key(&id) { return None; }
+        let flag = Arc::new(AtomicBool::new(false));
+        cancel.insert(id, flag.clone());
+        phase.insert(id, name);
+        Some(flag)
     }
-    match crate::summary::classify(app, &transcript_head(segments)) {
-        Ok(kind) => {
-            extras.kind = kind;
-            save_extras(app, id, &extras);
+
+    fn wait_engine(&self, flag: &AtomicBool) -> Result<std::sync::MutexGuard<'_, ()>> {
+        loop {
+            if flag.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
+            match self.engine_gate.try_lock() {
+                Ok(guard) => return Ok(guard),
+                Err(std::sync::TryLockError::WouldBlock) =>
+                    std::thread::sleep(std::time::Duration::from_millis(100)),
+                Err(std::sync::TryLockError::Poisoned(_)) =>
+                    return Err(anyhow!("движок недоступен")),
+            }
         }
-        Err(e) => log::warn!("тип записи не определился: {e}"),
     }
 }
 
-/// Тип записи по кнопке окна — для встреч, расшифрованных до того, как
-/// тип появился. Модель должна быть уже скачана — проверяет окно.
-pub fn detect_kind(app: &AppHandle, id: i64) {
+/// Only an explicit UI action starts this job. Viewing a saved recording
+/// must not load a multi-gigabyte model, especially after an interrupted job.
+pub fn detect_kind(app: &AppHandle, id: i64) -> bool {
+    if !load_extras(app, id).kind.is_empty() { return false; }
     let state = app.state::<MeetingState>();
-    if state.phase.lock().unwrap().contains_key(&id) {
-        return;
-    }
-    if !load_extras(app, id).kind.is_empty() {
-        return;
-    }
-    state.phase.lock().unwrap().insert(id, "classifying");
+    let Some(flag) = state.reserve_analysis(id, "classifying") else { return false; };
     notify(app);
     let app = app.clone();
     std::thread::spawn(move || {
-        let gate = app.state::<MeetingState>().engine_gate.clone();
-        let _turn = gate.lock().unwrap();
-        let segments = load_transcript(&app, id);
-        if !segments.is_empty() {
-            classify_if_needed(&app, id, &segments);
-        }
         let state = app.state::<MeetingState>();
+        let result = (|| -> Result<()> {
+            crate::sync::wait_for_prior_sync(&app, &|| flag.load(Ordering::Relaxed))?;
+            let _guard = state.wait_engine(&flag)?;
+            let segments = load_transcript(&app, id);
+            classify_if_needed(&app, id, &segments, flag.clone())
+        })();
         state.phase.lock().unwrap().remove(&id);
-        use tauri::Emitter;
+        state.cancel.lock().unwrap().remove(&id);
+        let status = match result {
+            Ok(()) => "done",
+            Err(_) if flag.load(Ordering::Relaxed) => "cancelled",
+            Err(error) => {
+                log::warn!("тип записи не определился: {error}");
+                "failed"
+            }
+        };
+        let _ = app.emit("solflow-kind-result", serde_json::json!({"id": id, "status": status}));
         let _ = app.emit("solflow-extras", id);
         notify(&app);
     });
+    true
 }
 
 /// Расшифровка со временем в начале строк — для вопросов к записи. Реплики
@@ -1180,6 +1226,37 @@ mod tests {
         }
     }
 
+    #[test]
+    fn classification_and_diarization_have_an_exclusive_cancellable_slot() {
+        let state = super::MeetingState::new();
+        for (first, second) in [("classifying", "speaker_queue"), ("speaker_queue", "classifying")] {
+            let flag = state.reserve_analysis(7, first).unwrap();
+            assert!(state.reserve_analysis(7, second).is_none());
+            assert_eq!(state.phase.lock().unwrap()[&7], first);
+            let _busy = state.engine_gate.lock().unwrap();
+            state.cancel.lock().unwrap().remove(&7).unwrap().store(true, super::Ordering::Relaxed);
+            assert!(state.wait_engine(&flag).is_err());
+            state.phase.lock().unwrap().remove(&7);
+        }
+    }
+
+    #[test]
+    fn automatic_kind_never_replaces_manual_type_or_existing_analyses() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("extras.json");
+        std::fs::write(&path, br#"{"kind":"","items":{"tasks":"original"}}"#).unwrap();
+        super::write_kind(&path, "meeting", true).unwrap();
+        super::write_kind(&path, "talk", false).unwrap();
+        super::write_kind(&path, "interview", true).unwrap();
+        assert!(super::write_kind(&path, "invalid", true).is_err());
+        let stored: super::Extras = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(stored.kind, "talk");
+        assert_eq!(stored.items["tasks"], "original");
+        std::fs::write(&path, b"incomplete").unwrap();
+        assert!(super::write_kind(&path, "meeting", true).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"incomplete");
+    }
+
     fn tone(src: usize, seconds: usize) -> Vec<f32> {
         (0..src * seconds)
             .map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / src as f32).sin())
@@ -1465,8 +1542,13 @@ fn transcribe_job(app: &AppHandle, id: i64) -> Result<()> {
     }
     // Тип записи — тем же коротким заходом: от него зависят саммери и
     // набор разборов.
-    if crate::summary::model_ready(app) {
-        classify_if_needed(app, id, &segments);
+    if crate::summary::model_ready(app) && !cancelled() {
+        let flag = state.cancel.lock().unwrap().get(&id).cloned();
+        if let Some(flag) = flag {
+            if let Err(error) = classify_if_needed(app, id, &segments, flag) {
+                if !cancelled() { log::warn!("тип записи не определился: {error}"); }
+            }
+        }
     }
 
     save_meta(app, id, &meta);
@@ -1778,15 +1860,6 @@ fn summarize_job(app: &AppHandle, id: i64, flag: Arc<AtomicBool>) -> Result<()> 
     state.progress.lock().unwrap().insert(id, 0);
     notify(app);
 
-    // Кто считает — в лог и в окно: пользователь с видеокартой должен
-    // видеть, что она в деле (и мы — если вдруг нет).
-    let devices = crate::summary::devices();
-    if !devices.is_empty() {
-        log::info!("саммери считают: {devices}");
-        use tauri::Emitter;
-        let _ = app.emit("solflow-summary-device", devices);
-    }
-
     let segments = load_transcript(app, id);
     if segments.is_empty() {
         return Err(anyhow!("расшифровки ещё нет"));
@@ -1797,10 +1870,20 @@ fn summarize_job(app: &AppHandle, id: i64, flag: Arc<AtomicBool>) -> Result<()> 
         .collect::<Vec<_>>()
         .join(" ");
 
-    if load_extras(app, id).kind.is_empty() {
-        classify_if_needed(app, id, &segments);
-    }
+    // Don't immediately re-enter the native DLL in the main process if
+    // classification failed in a worker. A manual type skips this step.
+    classify_if_needed(app, id, &segments, flag.clone())?;
+    if flag.load(Ordering::Relaxed) { return Err(anyhow!("отменено")); }
     let kind = load_extras(app, id).kind;
+
+    // Кто считает — в лог и в окно: пользователь с видеокартой должен
+    // видеть, что она в деле (и мы — если вдруг нет).
+    let devices = crate::summary::devices();
+    if !devices.is_empty() {
+        log::info!("саммери считают: {devices}");
+        use tauri::Emitter;
+        let _ = app.emit("solflow-summary-device", devices);
+    }
     let progress_app = app.clone();
     let summary = crate::summary::summarize(
         app,
@@ -1932,14 +2015,7 @@ pub fn autotitle(app: &AppHandle, id: i64) {
 /// поверх.
 pub fn diarize(app: &AppHandle, id: i64, num_speakers: i32) {
     let state = app.state::<MeetingState>();
-    let flag = Arc::new(AtomicBool::new(false));
-    {
-        let mut cancel = state.cancel.lock().unwrap();
-        let mut phase = state.phase.lock().unwrap();
-        if cancel.contains_key(&id) || phase.contains_key(&id) { return; }
-        cancel.insert(id, flag.clone());
-        phase.insert(id, "speaker_queue");
-    }
+    let Some(flag) = state.reserve_analysis(id, "speaker_queue") else { return; };
     notify(app);
     let app = app.clone();
     std::thread::spawn(move || {
@@ -1949,16 +2025,7 @@ pub fn diarize(app: &AppHandle, id: i64, num_speakers: i32) {
         // downloads must not truncate the same embedding.part file.
         let result = (|| -> Result<()> {
             crate::sync::wait_for_prior_sync(&app, &cancelled)?;
-            let _guard = loop {
-                if cancelled() { return Err(anyhow!("отменено")); }
-                match state.engine_gate.try_lock() {
-                    Ok(guard) => break guard,
-                    Err(std::sync::TryLockError::WouldBlock) =>
-                        std::thread::sleep(std::time::Duration::from_millis(100)),
-                    Err(std::sync::TryLockError::Poisoned(_)) =>
-                        return Err(anyhow!("движок недоступен")),
-                }
-            };
+            let _guard = state.wait_engine(&flag)?;
             let mut trace = crate::report::SpeakerTrace::new(
                 num_speakers, crate::diarize::has_nemotron(num_speakers));
             let result = diarize_job(&app, id, num_speakers, &mut trace, &cancelled);

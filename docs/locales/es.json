@@ -1774,5 +1774,7 @@
   "Speakers identified": "Hablantes identificados",
   "Speaker detection cancelled": "Identificación de hablantes cancelada",
   "Review segments ({0})": "Revisar fragmentos ({0})",
-  "Could not copy the text": "No se pudo copiar el texto"
+  "Could not copy the text": "No se pudo copiar el texto",
+  "Recording type": "Tipo de grabación",
+  "Recording type not detected. Select it manually.": "No se detectó el tipo de grabación. Selecciónalo manualmente."
 }

@@ -1774,5 +1774,7 @@
   "Speakers identified": "화자 구분 완료",
   "Speaker detection cancelled": "화자 구분 취소됨",
   "Review segments ({0})": "구간 검토({0})",
-  "Could not copy the text": "텍스트를 복사하지 못했습니다"
+  "Could not copy the text": "텍스트를 복사하지 못했습니다",
+  "Recording type": "녹음 유형",
+  "Recording type not detected. Select it manually.": "녹음 유형을 감지하지 못했습니다. 직접 선택해 주세요."
 }

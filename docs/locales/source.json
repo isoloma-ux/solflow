@@ -834,7 +834,9 @@
     "Говорящие определены": "Speakers identified",
     "Разделение голосов отменено": "Speaker detection cancelled",
     "Проверить фрагменты ({0})": "Review segments ({0})",
-    "Не удалось скопировать текст": "Could not copy the text"
+    "Не удалось скопировать текст": "Could not copy the text",
+    "Тип записи": "Recording type",
+    "Тип записи не определён. Выберите его вручную.": "Recording type not detected. Select it manually."
   },
   "guide": [
     {
@@ -3376,6 +3378,8 @@
     "Speakers identified",
     "Speaker detection cancelled",
     "Review segments ({0})",
-    "Could not copy the text"
+    "Could not copy the text",
+    "Recording type",
+    "Recording type not detected. Select it manually."
   ]
 }

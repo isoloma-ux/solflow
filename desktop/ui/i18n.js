@@ -8,6 +8,8 @@
 // собирает на ходу, идут через t().
 
 const EN = {
+  "Тип записи": "Recording type",
+  "Тип записи не определён. Выберите его вручную.": "Recording type not detected. Select it manually.",
   "Автоопределение": "Detect automatically",
   "В очереди на разделение голосов": "Queued for speaker detection",
   "Говорящие определены": "Speakers identified",

@@ -1774,5 +1774,7 @@
   "Speakers identified": "已区分说话人",
   "Speaker detection cancelled": "已取消区分说话人",
   "Review segments ({0})": "检查片段（{0}）",
-  "Could not copy the text": "无法复制文本"
+  "Could not copy the text": "无法复制文本",
+  "Recording type": "录音类型",
+  "Recording type not detected. Select it manually.": "未能识别录音类型，请手动选择。"
 }
