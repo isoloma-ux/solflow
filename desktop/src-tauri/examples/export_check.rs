@@ -78,5 +78,7 @@ fn segment(s: f32, e: f32, text: &str, spk: Option<u32>) -> solflow_lib::Meeting
         e,
         text: text.to_string(),
         spk,
+        spk_review: false,
+        voices: Vec::new(),
     }
 }

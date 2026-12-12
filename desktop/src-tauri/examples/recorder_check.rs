@@ -39,7 +39,7 @@ fn main() {
         println!(
             "круг {round}: стоп занял {} мс, записано {:.2} с",
             t.elapsed().as_millis(),
-            pcm.len() as f32 / 16_000.0
+            pcm.samples.len() as f32 / 16_000.0
         );
         if round == 1 {
             // Поток на паузе: индикатор микрофона гореть не должен.
@@ -56,7 +56,7 @@ fn main() {
     recorder.start(Some("нет такого микрофона".into())).expect("старт с несуществующим именем");
     println!("старт после prepare под чужое имя: {} мс", t.elapsed().as_millis());
     let pcm = recorder.stop().expect("стоп");
-    println!("записано {:.2} с", pcm.len() as f32 / 16_000.0);
+    println!("записано {:.2} с", pcm.samples.len() as f32 / 16_000.0);
     drop(recorder);
     keeper.set(false);
     std::thread::sleep(Duration::from_millis(1500));
